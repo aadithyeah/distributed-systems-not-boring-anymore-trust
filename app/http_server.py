@@ -4,7 +4,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import academy, chaos, events, ledger
+from . import academy, chaos, events, experiments, ledger
 from .dashboard import HTML
 from .errors import ApiError
 from .merchant import authenticate, register_merchant
@@ -35,7 +35,13 @@ def make_handler(store):
             self.wfile.write(data)
 
         def _body(self):
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                raise ApiError(400, "VALIDATION_ERROR", "Invalid Content-Length")
+            if length < 0 or length > 1_000_000:
+                raise ApiError(413, "PAYLOAD_TOO_LARGE",
+                               "Request body exceeds the 1 MB limit")
             if not length:
                 return {}
             try:
@@ -59,8 +65,9 @@ def make_handler(store):
                                         "correlationId": self.correlation_id})
             except BrokenPipeError:
                 pass
-            except Exception as exc:  # keep errors consistent, never leak a stack
-                self._send(500, {"error": {"code": "INTERNAL_ERROR", "message": str(exc)},
+            except Exception:  # never leak internals/secrets in error responses
+                self._send(500, {"error": {"code": "INTERNAL_ERROR",
+                                           "message": "Internal server error"},
                                  "correlationId": self.correlation_id})
 
         def _route(self, method, path, query):
@@ -152,6 +159,58 @@ def make_handler(store):
             if method == "GET" and path == "/api/v1/cache/stats":
                 return self._send(200, store.cache.stats())
 
+            if method == "POST" and path == "/api/v1/experiments":
+                return self._send(201, experiments.create_experiment(
+                    store, merchant, self._body()))
+            if method == "GET" and path == "/api/v1/experiments":
+                items = experiments.list_experiments(store, merchant)
+                return self._send(200, {"experiments": items, "count": len(items)})
+            match = re.fullmatch(
+                r"/api/v1/experiments/([^/]+)"
+                r"(?:/(start|pause|resume|stop|reset|replay|faults|traffic|events|metrics))?",
+                path)
+            if match:
+                experiment_id, sub = match.groups()
+                if method == "GET" and sub is None:
+                    return self._send(200, experiments.get_experiment(
+                        store, merchant, experiment_id))
+                if method == "GET" and sub == "events":
+                    items = experiments.list_experiment_events(
+                        store, merchant, experiment_id)
+                    return self._send(200, {"events": items, "count": len(items)})
+                if method == "GET" and sub == "metrics":
+                    return self._send(200, experiments.metrics(
+                        store, merchant, experiment_id))
+                if method == "POST" and sub == "start":
+                    return self._send(200, experiments.start_experiment(
+                        store, merchant, experiment_id, self._body()))
+                if method == "POST" and sub == "pause":
+                    self._body()
+                    return self._send(200, experiments.pause_experiment(
+                        store, merchant, experiment_id))
+                if method == "POST" and sub == "resume":
+                    self._body()
+                    return self._send(200, experiments.resume_experiment(
+                        store, merchant, experiment_id))
+                if method == "POST" and sub == "stop":
+                    self._body()
+                    return self._send(200, experiments.stop_experiment(
+                        store, merchant, experiment_id))
+                if method == "POST" and sub == "reset":
+                    self._body()
+                    return self._send(200, experiments.reset_experiment(
+                        store, merchant, experiment_id))
+                if method == "POST" and sub == "replay":
+                    self._body()
+                    return self._send(200, experiments.replay_experiment(
+                        store, merchant, experiment_id))
+                if method == "POST" and sub == "faults":
+                    return self._send(201, experiments.inject_fault(
+                        store, merchant, experiment_id, self._body()))
+                if method == "POST" and sub == "traffic":
+                    return self._send(200, experiments.generate_traffic(
+                        store, merchant, experiment_id, self._body()))
+
             raise ApiError(404, "NOT_FOUND", f"No route for {method} {path}")
 
         def _patch_provider(self, code_or_id):
@@ -170,25 +229,30 @@ def make_handler(store):
                         raise ApiError(400, "VALIDATION_ERROR",
                                        f"behaviour must be one of {BEHAVIOURS}")
                     provider.behaviour = behaviour
-                int_fields = (("latency_ms", "latency_ms", 0), ("latencyMs", "latency_ms", 0),
-                              ("timeout_ms", "timeout_ms", 0), ("timeoutMs", "timeout_ms", 0),
-                              ("retry_max_attempts", "retry_max_attempts", 1),
-                              ("retryMaxAttempts", "retry_max_attempts", 1),
-                              ("retry_backoff_ms", "retry_backoff_ms", 0),
-                              ("retryBackoffMs", "retry_backoff_ms", 0),
-                              ("transient_failures", "transient_failures", 0),
-                              ("transientFailures", "transient_failures", 0),
-                              ("breaker_failure_threshold", "breaker_failure_threshold", 1),
-                              ("breakerFailureThreshold", "breaker_failure_threshold", 1),
-                              ("breaker_reset_timeout_ms", "breaker_reset_timeout_ms", 0),
-                              ("breakerResetTimeoutMs", "breaker_reset_timeout_ms", 0))
-                for field, attr, minimum in int_fields:
+                # Field-specific caps: an absurd timeout/latency would
+                # otherwise let one request sleep for minutes (DoS).
+                int_fields = (("latency_ms", "latency_ms", 0, 10000),
+                              ("latencyMs", "latency_ms", 0, 10000),
+                              ("timeout_ms", "timeout_ms", 1, 10000),
+                              ("timeoutMs", "timeout_ms", 1, 10000),
+                              ("retry_max_attempts", "retry_max_attempts", 1, 10),
+                              ("retryMaxAttempts", "retry_max_attempts", 1, 10),
+                              ("retry_backoff_ms", "retry_backoff_ms", 0, 5000),
+                              ("retryBackoffMs", "retry_backoff_ms", 0, 5000),
+                              ("transient_failures", "transient_failures", 0, 1000),
+                              ("transientFailures", "transient_failures", 0, 1000),
+                              ("breaker_failure_threshold", "breaker_failure_threshold", 1, 1000),
+                              ("breakerFailureThreshold", "breaker_failure_threshold", 1, 1000),
+                              ("breaker_reset_timeout_ms", "breaker_reset_timeout_ms", 0, 600000),
+                              ("breakerResetTimeoutMs", "breaker_reset_timeout_ms", 0, 600000))
+                for field, attr, minimum, maximum in int_fields:
                     if field in body:
                         value = body[field]
                         if not isinstance(value, int) or isinstance(value, bool) \
-                                or value < minimum or value > 600000:
+                                or value < minimum or value > maximum:
                             raise ApiError(400, "VALIDATION_ERROR",
-                                           f"{field} must be an integer >= {minimum}")
+                                           f"{field} must be an integer between "
+                                           f"{minimum} and {maximum}")
                         setattr(provider, attr, value)
                 if body.get("resetBreaker") is True:
                     provider.reset_breaker()

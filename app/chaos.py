@@ -61,5 +61,14 @@ def reset_faults(store):
         for consumer in events.CONSUMERS:
             events.set_consumer_failure(store, consumer, False)
         cleared = store.clear_faults()
+        # Keep experiment fault records honest if the global reset is used
+        # while an experiment is armed (its stop/reset still restores the
+        # baseline snapshot it captured at start).
+        try:
+            store.conn.execute(
+                "UPDATE experiment_faults SET active=0, cleared_at=? "
+                "WHERE active=1", (now_iso(),))
+        except Exception:
+            pass  # pre-Release-4 database without the table
     store.set_cache_outage(False)
     return {"cleared": cleared}

@@ -12,8 +12,9 @@ from .util import new_id, now_iso, sha256
 
 
 def register_merchant(store, name):
-    if not isinstance(name, str) or not name.strip():
-        raise ApiError(400, "VALIDATION_ERROR", "name is required")
+    if not isinstance(name, str) or not name.strip() or len(name) > 120:
+        raise ApiError(400, "VALIDATION_ERROR",
+                       "name is required (max 120 characters)")
     api_key = "pf_live_" + secrets.token_urlsafe(32)
     merchant = {
         "id": new_id(),

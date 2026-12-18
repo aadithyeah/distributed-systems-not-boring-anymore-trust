@@ -12,7 +12,7 @@ monolith), mirroring the future Spring modules.
 | Merchant Management | `app/merchant.py` | Registration, API credentials (hashed), auth | Payment state |
 | Payment Orchestration | `app/payment.py` | Lifecycle, attempts, idempotency, UNKNOWN rule, resolution | Provider internals |
 | Provider Integration | `app/provider.py` | Adapter contract (`charge()`), mock providers, health, priority routing | Payment transitions |
-| Simulation Engine | `app/chaos.py` | Fault injection (outage, latency), reset | Payment state — faults only change provider runtime behaviour |
+| Simulation Engine | `app/chaos.py`, `app/experiments.py` | Fault injection, experiment lifecycle, seeded traffic, fault schedule, metrics, deterministic replay, snapshot/restore isolation | Payment state — faults only change provider/consumer/cache runtime behaviour |
 | Game / Learning Engine | `app/academy.py` | Mission catalog, XP verified against stored state | Client-reported completion |
 | Ledger & Financial Accounting | `app/ledger.py` | Double-entry settlement, derived balances, trial balance | Payment state, payouts/refunds (later) |
 | Event Processing / Notifications | `app/events.py` | Transactional outbox, topics, consumer groups, lag, retry/DLQ, workers | Payment decisions — consumers only react to committed events |
@@ -65,10 +65,17 @@ foreign keys, WAL, unique constraints), `app/http_server.py`
    accepted) is retried or fallen back from. Declines are final; timeouts
    become `UNKNOWN` and stop. Circuit breakers (persisted) skip dead
    providers and half-open with a single trial.
-10. **Durability.** Merchants, payments, attempts, history, provider config,
+10. **Experiments are deterministic and isolated.** Same seed + config +
+   fault schedule replays to the same outcome (compared honestly);
+   baseline snapshot/restore means faults never leak past stop/reset,
+   even after a mid-traffic failure. One experiment runs at a time
+   because providers are global (ADR 0004).
+11. **Durability.** Merchants, payments, attempts, history, provider config,
    chaos faults, mission awards and ledger entries survive a restart
    (SQLite file, WAL). Providers are seeded with `INSERT OR IGNORE` so
-   user-modified config is never reset.
+   user-modified config is never reset. Experiments, their faults,
+   events and generated-payment links persist too — an experiment left
+   RUNNING across a restart can still be stopped and cleaned up.
 
 ## Request flow
 
@@ -87,6 +94,14 @@ Dashboard / curl
       → notification-worker + analytics-worker consume independently
         (own lag/offset, dedupe, bounded retry -> DLQ)
 ```
+
+## Dashboard theme
+
+Starry Night design tokens (`:root` in `app/dashboard.py`): deep indigo
+night sky, gold/amber swirl accents, generated starfield (inline canvas),
+glassy cards, incident-scenario framing with metric-derived explanations.
+No external assets/fonts; `prefers-reduced-motion` disables animation.
+Release 5 (Academy campaign/levels/visualisation) inherits these tokens.
 
 ## Evolution path (per PRD)
 

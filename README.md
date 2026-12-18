@@ -12,9 +12,10 @@ This is a **simple, working slice** of the full PayFlow PRD
 (a 24-week Java 21 / Spring Boot / React / PostgreSQL / Kafka / Redis platform).
 To make it runnable anywhere with zero setup, it is implemented in
 **Python 3.12, standard library only** — no dependencies. **Phase 1** (Payment Foundation), **Phase 2** (SQLite persistence +
-double-entry ledger) and **Release 2 + 3** (circuit breaker/retries +
-transactional outbox, simulated Kafka-style consumers/DLQ, TTL cache) are
-implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
+double-entry ledger), **Release 2 + 3** (circuit breaker/retries +
+transactional outbox, simulated Kafka-style consumers/DLQ, TTL cache) and
+**Release 4** (Chaos Arena: persisted, deterministic, replayable
+experiments) are implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
 roadmap mapping below for what comes next.
 
 Implemented and tested:
@@ -58,11 +59,23 @@ Implemented and tested:
 - **TTL cache (Release 3):** in-process Redis stand-in for provider config
   and merchant lookup, invalidated on config change; cache-outage fault
   degrades gracefully to the DB
+- **Chaos Arena (Release 4):** persisted experiments
+  (`CREATED → RUNNING ⇄ PAUSED → STOPPED`, reset, replay) with seeded
+  deterministic traffic, a recorded fault schedule (outage, latency,
+  duplication, consumer failure, cache outage, traffic spike, seeded
+  provider failure-rate), snapshot/restore isolation so faults never
+  leak, metrics + verification hooks derived from real state, and
+  deterministic replay with an honest equality comparison. The dashboard
+  wraps it in incident scenarios (🔥 Provider Meltdown, 🐌 The Slow
+  Death, 👯 Duplicate Storm, …) with "what just happened" explanations,
+  under a Starry Night theme (generated starfield, gold swirls, glassy
+  cards — inline only, no external assets)
 
-Not implemented (later PRD phases): reconciliation imports, real
-Kafka/Redis clusters, React frontend, AI Copilot, auth beyond API keys,
-webhooks, refunds, payouts/settlement batches. Nothing here fakes those —
-simulated pieces are labelled as simulations.
+Not implemented (later PRD phases): Academy campaign/levels (Release 5),
+reconciliation imports, real Kafka/Redis clusters, React frontend, AI
+Copilot, auth beyond API keys, webhooks, refunds, payouts/settlement
+batches. Nothing here fakes those — simulated pieces are labelled as
+simulations.
 
 ## Quickstart
 
@@ -141,6 +154,40 @@ curl -s -X PATCH localhost:8000/api/v1/providers/MOCK_PROVIDER_A \
 curl -s localhost:8000/api/v1/cache/stats -H "Authorization: Bearer $KEY"
 ```
 
+# 9. Chaos Arena: a deterministic, replayable experiment
+curl -s -X POST localhost:8000/api/v1/experiments -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' -d '{"name":"Provider Failure Challenge",
+  "randomSeed":123456,"configuration":{"trafficCount":10,"providerTimeoutMs":100,
+  "enabledProviders":["MOCK_PROVIDER_A","MOCK_PROVIDER_B"]}}'
+# -> {"id":"<experiment-id>","status":"CREATED",...}
+curl -s -X POST localhost:8000/api/v1/experiments/<id>/start -H "Authorization: Bearer $KEY" -d '{}'
+curl -s -X POST localhost:8000/api/v1/experiments/<id>/faults -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"target":"MOCK_PROVIDER_A","faultType":"OUTAGE","parameters":{}}'
+curl -s -X POST localhost:8000/api/v1/experiments/<id>/traffic -H "Authorization: Bearer $KEY" -d '{"count":10}'
+curl -s localhost:8000/api/v1/experiments/<id>/metrics -H "Authorization: Bearer $KEY"
+# byStatus, success/unknown rates, fallbackCount, attempts, latency p95,
+# consumer lag/DLQ, duplicateDeliveries, ledgerSettled, verification{...}
+curl -s -X POST localhost:8000/api/v1/experiments/<id>/stop -H "Authorization: Bearer $KEY" -d '{}'
+# Stop = cleanup: faults cleared, provider config restored to baseline.
+curl -s -X POST localhost:8000/api/v1/experiments/<id>/replay -H "Authorization: Bearer $KEY" -d '{}'
+# Same seed + config + fault schedule re-run; response compares outcomes
+# (replay.equal) honestly. Reset deletes the generated payments/ledger.
+```
+
+Experiment endpoints: `POST/GET /api/v1/experiments`,
+`GET /api/v1/experiments/{id}`, `POST .../start|pause|resume|stop|reset|replay`,
+`POST .../faults`, `POST .../traffic`, `GET .../events`, `GET .../metrics`.
+Config is safety-bounded (`trafficCount` 1–200, ≤500 payments/run,
+`providerTimeoutMs` 10–5000, amount/currency ranges validated); fault
+types: `OUTAGE`, `LATENCY`, `DUPLICATION` (alias `MESSAGE_DUPLICATION`),
+`CONSUMER_FAILURE`, `CACHE_OUTAGE`, `TRAFFIC_SPIKE`,
+`PROVIDER_FAILURE_RATE`, with optional `durationSeconds` auto-expiry.
+Only one experiment runs at a time (providers are global — see
+[ADR 0004](docs/adr/0004-chaos-arena-experiments.md)). Traffic generation
+is synchronous in bounded batches for determinism; `trafficPerMinute`
+is validated as the target rate, not wall-clock pacing.
+
 Other endpoints: `GET /health`, `GET /api/v1/payments/{id}`,
 `GET /api/v1/payments/{id}/attempts`, `GET /api/v1/payments/{id}/history`,
 `PATCH /api/v1/providers/{code}` (`enabled`, `behaviour` incl.
@@ -180,6 +227,8 @@ app/
   payment.py     Payment orchestration: lifecycle, idempotency, UNKNOWN rule
   provider.py    Provider integration: adapter contract, mocks, routing
   chaos.py       Simulation: outage/latency fault injection
+  experiments.py Chaos Arena: persisted experiments, seeded traffic,
+                 fault schedule, metrics, deterministic replay
   academy.py     Learning: missions + XP verified against backend state
   ledger.py      Ledger: double-entry settlement, balances, trial balance
   http_server.py HTTP routing, JSON errors, correlation IDs
@@ -192,6 +241,10 @@ tests/test_phase2.py Phase 2 suite (restart durability, DB unique constraint,
 tests/test_phase3.py Release 2+3 suite (breaker open/half-open, safe retries,
                      concurrent resolve, outbox atomicity, consumers/DLQ/lag,
                      duplicate delivery, cache hit/invalidation/outage)
+tests/test_phase4.py Release 4 suite (experiment lifecycle/isolation/bounds,
+                     determinism + replay equivalence, fault cleanup incl.
+                     after mid-traffic exception, concurrency, persistence,
+                     adversarial edge cases + earlier-phase regressions)
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -201,7 +254,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | PRD phase | This repo |
 |---|---|
 | Phase 1 — Payment Foundation (merchants, payments, providers, idempotency, UNKNOWN) | ✅ Implemented (Python slice) |
-| Chaos Arena (outage, latency experiments) | 🟡 First two experiments |
+| Chaos Arena (experiments, fault injection, replay, metrics) | ✅ Implemented (ADR 0004); dashboard incident scenarios + Starry Night theme |
 | Academy (missions, XP) | 🟡 First 3 missions, state-verified XP |
 | Persistence | 🟡 SQLite now (migrations, WAL, unique idempotency constraint); PostgreSQL/Flyway is the PRD target |
 | Reliability (breaker, retries) + event-driven (outbox, consumers, DLQ, cache) | ✅ Semantics real, Kafka/Redis transport simulated (ADR 0003) |
@@ -224,6 +277,9 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   rebalancing or cross-process consumers. The outbox, dedupe, lag and DLQ
   semantics are the real patterns; the transport is not Kafka. Same for
   the cache vs Redis. ADR 0003 maps the path to the real systems.
+- Experiments share the global provider/consumer/cache runtime while
+  running (one at a time, snapshot/restore on cleanup); replay reproduces
+  generation, not manual interventions or wall-clock fault expiry.
 - Mock providers only; no real money, no PCI scope, do not use in production.
 - API keys are bearer secrets over plain HTTP locally; use TLS anywhere else.
 

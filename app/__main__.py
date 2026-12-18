@@ -7,7 +7,7 @@ from .store import DEFAULT_DB_PATH, Store
 
 def main():
     parser = argparse.ArgumentParser(
-        description="PayFlow Distributed Systems Lab (Release 2+3: reliability + event-driven)")
+        description="PayFlow Distributed Systems Lab (Release 4: Chaos Arena)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--db-path", default=None,

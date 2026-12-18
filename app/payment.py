@@ -60,17 +60,22 @@ def validate_payload(body):
     if not isinstance(body, dict):
         raise ApiError(400, "VALIDATION_ERROR", "JSON object body is required")
     amount = body.get("amount")
-    if not isinstance(amount, int) or isinstance(amount, bool) or amount <= 0:
-        raise ApiError(400, "VALIDATION_ERROR", "amount must be a positive integer (minor units)")
+    if not isinstance(amount, int) or isinstance(amount, bool) \
+            or amount <= 0 or amount > 10 ** 15:
+        raise ApiError(400, "VALIDATION_ERROR",
+                       "amount must be a positive integer (minor units, max 10^15)")
     currency = body.get("currency")
     if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
         raise ApiError(400, "VALIDATION_ERROR", "currency must be a 3-letter uppercase code")
     reference = body.get("merchantReference")
-    if not isinstance(reference, str) or not reference.strip():
-        raise ApiError(400, "VALIDATION_ERROR", "merchantReference is required")
+    if not isinstance(reference, str) or not reference.strip() \
+            or len(reference) > 200:
+        raise ApiError(400, "VALIDATION_ERROR",
+                       "merchantReference is required (max 200 characters)")
     description = body.get("description", "")
-    if not isinstance(description, str):
-        raise ApiError(400, "VALIDATION_ERROR", "description must be a string")
+    if not isinstance(description, str) or len(description) > 1000:
+        raise ApiError(400, "VALIDATION_ERROR",
+                       "description must be a string (max 1000 characters)")
     return {"amount": amount, "currency": currency,
             "merchantReference": reference, "description": description}
 
@@ -152,9 +157,11 @@ def create_payment(store, merchant, body, idempotency_key, correlation_id=None):
                            "providerReference": None, "error": None,
                            "startedAt": now_iso(), "finishedAt": None}
                 store.insert_attempt(attempt)
+                _started = time.monotonic()
                 outcome, reference, error = provider.charge(payment)
                 attempt.update(status=outcome, providerReference=reference,
-                               error=error, finishedAt=now_iso())
+                               error=error, finishedAt=now_iso(),
+                               latencyMs=int((time.monotonic() - _started) * 1000))
                 store.update_attempt(attempt)
                 # Persist transient-failure countdown + breaker outcome.
                 if outcome == "SUCCEEDED":

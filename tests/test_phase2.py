@@ -101,7 +101,7 @@ class TestPersistence(Phase2TestCase):
     def test_migrations_recorded_and_wal(self):
         versions = [r[0] for r in self.store.conn.execute(
             "SELECT version FROM schema_migrations ORDER BY version")]
-        self.assertEqual(versions, [1, 2, 3])  # +Release 2/3 migration
+        self.assertEqual(versions, [1, 2, 3, 4])  # +Release 4 migration
         mode = self.store.conn.execute("PRAGMA journal_mode").fetchone()[0]
         self.assertEqual(mode.lower(), "wal")
         fk = self.store.conn.execute("PRAGMA foreign_keys").fetchone()[0]

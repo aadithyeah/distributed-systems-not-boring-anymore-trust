@@ -212,6 +212,58 @@ MIGRATIONS = [
     CREATE INDEX idx_outbox_merchant ON outbox_events(merchant_id, seq);
     CREATE INDEX idx_deliveries_status ON consumer_deliveries(status, consumer_name);
     """),
+    (4, """
+    ALTER TABLE payment_attempts ADD COLUMN latency_ms INTEGER;
+    CREATE TABLE experiments (
+        id TEXT PRIMARY KEY,
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        name TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'CREATED',
+        random_seed INTEGER NOT NULL,
+        config_json TEXT NOT NULL,
+        baseline_json TEXT,
+        last_replay_json TEXT,
+        run_number INTEGER NOT NULL DEFAULT 1,
+        traffic_generated INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        started_at TEXT,
+        stopped_at TEXT
+    );
+    CREATE TABLE experiment_events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        experiment_id TEXT NOT NULL REFERENCES experiments(id),
+        event_type TEXT NOT NULL,
+        details_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE experiment_faults (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        experiment_id TEXT NOT NULL REFERENCES experiments(id),
+        run_number INTEGER NOT NULL,
+        target TEXT NOT NULL,
+        fault_type TEXT NOT NULL,
+        parameters_json TEXT NOT NULL DEFAULT '{}',
+        injected_at_traffic_index INTEGER NOT NULL DEFAULT 0,
+        active INTEGER NOT NULL DEFAULT 1,
+        expires_at REAL,
+        created_at TEXT NOT NULL,
+        cleared_at TEXT
+    );
+    CREATE TABLE experiment_payments (
+        experiment_id TEXT NOT NULL REFERENCES experiments(id),
+        payment_id TEXT NOT NULL UNIQUE REFERENCES payments(id),
+        run_number INTEGER NOT NULL,
+        seq_index INTEGER NOT NULL,
+        PRIMARY KEY (experiment_id, run_number, seq_index)
+    );
+    CREATE INDEX idx_experiments_merchant ON experiments(merchant_id, created_at);
+    CREATE INDEX idx_experiment_events_exp ON experiment_events(experiment_id, seq);
+    CREATE INDEX idx_experiment_faults_exp ON experiment_faults(experiment_id, run_number, seq);
+    CREATE INDEX idx_experiment_payments_exp ON experiment_payments(experiment_id, run_number, seq_index);
+    """),
 ]
 
 SEED_PROVIDERS = [
@@ -458,26 +510,28 @@ class Store:
         with self.lock:
             self.conn.execute(
                 "INSERT INTO payment_attempts(id, payment_id, provider_code, status, "
-                "provider_reference, error, started_at, finished_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "provider_reference, error, started_at, finished_at, latency_ms) "
+                "VALUES (?,?,?,?,?,?,?,?,?)",
                 (attempt["id"], attempt["paymentId"], attempt["providerCode"],
                  attempt["status"], attempt["providerReference"], attempt["error"],
-                 attempt["startedAt"], attempt["finishedAt"]))
+                 attempt["startedAt"], attempt["finishedAt"],
+                 attempt.get("latencyMs")))
 
     def update_attempt(self, attempt):
         with self.lock:
             self.conn.execute(
                 "UPDATE payment_attempts SET status=?, provider_reference=?, "
-                "error=?, finished_at=? WHERE id=?",
+                "error=?, finished_at=?, latency_ms=? WHERE id=?",
                 (attempt["status"], attempt["providerReference"], attempt["error"],
-                 attempt["finishedAt"], attempt["id"]))
+                 attempt["finishedAt"], attempt.get("latencyMs"), attempt["id"]))
 
     @_locked
     def attempts_for(self, payment_id):
         return [{"id": r["id"], "paymentId": r["payment_id"],
                  "providerCode": r["provider_code"], "status": r["status"],
                  "providerReference": r["provider_reference"], "error": r["error"],
-                 "startedAt": r["started_at"], "finishedAt": r["finished_at"]}
+                 "startedAt": r["started_at"], "finishedAt": r["finished_at"],
+                 "latencyMs": r["latency_ms"]}
                 for r in self.conn.execute(
                     "SELECT * FROM payment_attempts WHERE payment_id=? ORDER BY seq",
                     (payment_id,))]
@@ -488,7 +542,8 @@ class Store:
         return [{"id": r["id"], "paymentId": r["payment_id"],
                  "providerCode": r["provider_code"], "status": r["status"],
                  "providerReference": r["provider_reference"], "error": r["error"],
-                 "startedAt": r["started_at"], "finishedAt": r["finished_at"]}
+                 "startedAt": r["started_at"], "finishedAt": r["finished_at"],
+                 "latencyMs": r["latency_ms"]}
                 for r in self.conn.execute(
                     "SELECT * FROM payment_attempts ORDER BY seq")]
 
