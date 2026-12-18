@@ -13,6 +13,7 @@ Invariants:
 """
 import sqlite3
 
+from . import events
 from .util import new_id, now_iso
 
 PAYMENT_SETTLEMENT = "PAYMENT_SETTLEMENT"
@@ -83,6 +84,12 @@ def post_transaction(store, payment, transaction_type, entries):
                 "amount_minor, currency, created_at) VALUES (?,?,?,?,?,?,?)",
                 (new_id(), txn_id, account_id, direction, entry_amount,
                  entry_currency, created_at))
+        # Outbox event in the same transaction as the posting itself.
+        events.emit(store, "ledger.posted", payment["id"], payment["merchantId"],
+                    payment.get("correlationId"),
+                    {"paymentId": payment["id"], "status": "SUCCEEDED",
+                     "ledgerTransactionId": txn_id, "type": transaction_type,
+                     "amount": amount, "currency": currency})
         row = store.conn.execute(
             "SELECT * FROM ledger_transactions WHERE id=?", (txn_id,)).fetchone()
         return _transaction_dict(store, row), True

@@ -13,7 +13,7 @@ HTML = """<!doctype html>
  .tag{color:#7dd3fc}
 </style></head><body>
 <h1>PayFlow — Distributed Systems Lab</h1>
-<p>Build it. Break it. Understand it. <span class="tag">Phase 2: persistence + ledger</span></p>
+<p>Build it. Break it. Understand it. <span class="tag">Release 2+3: reliability + event-driven</span></p>
 
 <section><h2>1. Merchant</h2>
  <input id="name" value="Demo Merchant"><button onclick="register()">Register merchant</button>
@@ -37,6 +37,15 @@ HTML = """<!doctype html>
  <button onclick="ledger()">Show my ledger balance + transactions</button>
  <p>Every succeeded payment settles exactly once: debit provider clearing,
  credit merchant payable. Balances are derived from entries, never stored.</p></section>
+
+<section><h2>5. Events (outbox → consumers)</h2>
+ <button onclick="dispatchEvents()">Dispatch events</button>
+ <button onclick="eventsView()">Events / consumers / lag / DLQ</button>
+ <button class="warn" onclick="consumerFault()">Fail notification-worker</button>
+ <button class="warn" onclick="cacheFault()">Cache outage</button>
+ <p>Simulated Kafka semantics: transactional outbox, consumer groups with
+ independent lag, at-least-once delivery, idempotent consumers, DLQ.
+ Circuit-breaker state is in the providers view (Refresh above).</p></section>
 
 <section><h2>State</h2><pre id="out">Register a merchant to begin.</pre></section>
 
@@ -76,6 +85,20 @@ async function ledger(){
     fetch('/api/v1/ledger/transactions',h).then(r=>r.json())]);
   show({balance,transactions});
 }
+async function dispatchEvents(){ await call('POST','/api/v1/events/dispatch',{}); }
+async function consumerFault(){
+  await call('POST','/api/v1/chaos/faults',
+    {target:'notification-worker', faultType:'CONSUMER_FAILURE', parameters:{}}); }
+async function cacheFault(){
+  await call('POST','/api/v1/chaos/faults',
+    {target:'cache', faultType:'CACHE_OUTAGE', parameters:{}}); }
+async function eventsView(){
+  const h = {headers:{Authorization:'Bearer '+apiKey}};
+  const [events,consumers,dlq] = await Promise.all([
+    fetch('/api/v1/events',h).then(r=>r.json()),
+    fetch('/api/v1/events/consumers',h).then(r=>r.json()),
+    fetch('/api/v1/events/dlq',h).then(r=>r.json())]);
+  show({events,consumers,dlq}); }
 async function resetFaults(){ await call('POST','/api/v1/chaos/reset',{}); }
 async function refresh(){
   const [providers,payments,missions,ledgerBalance] = await Promise.all([

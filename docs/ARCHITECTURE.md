@@ -15,6 +15,8 @@ monolith), mirroring the future Spring modules.
 | Simulation Engine | `app/chaos.py` | Fault injection (outage, latency), reset | Payment state — faults only change provider runtime behaviour |
 | Game / Learning Engine | `app/academy.py` | Mission catalog, XP verified against stored state | Client-reported completion |
 | Ledger & Financial Accounting | `app/ledger.py` | Double-entry settlement, derived balances, trial balance | Payment state, payouts/refunds (later) |
+| Event Processing / Notifications | `app/events.py` | Transactional outbox, topics, consumer groups, lag, retry/DLQ, workers | Payment decisions — consumers only react to committed events |
+| (cache) | `app/cache.py` | TTL cache for provider config + merchant lookup, stats | Being a dependency: outage degrades to DB |
 | (later) Reconciliation, AI Copilot | — | Not in this slice | — |
 
 Supporting modules: `app/store.py` (SQLite persistence: migrations,
@@ -53,7 +55,17 @@ foreign keys, WAL, unique constraints), `app/http_server.py`
    in the same DB transaction as its `SUCCEEDED` transition, so a succeeded
    payment can never exist without its posting (or vice versa). Balances
    are derived from entries — there is no mutable balance column.
-8. **Durability.** Merchants, payments, attempts, history, provider config,
+8. **Events commit with state.** Payment/ledger transitions write outbox
+   rows in the same DB transaction; consumers are idempotent
+   (`processed_events` dedupe in the effect's transaction), retry a bounded
+   number of times, then dead-letter. Correlation IDs propagate
+   payment → event → consumer effect. Transport is simulated (ADR 0003);
+   the semantics are not.
+9. **Retries respect ambiguity.** Only `CONNECTION_ERROR` (provider never
+   accepted) is retried or fallen back from. Declines are final; timeouts
+   become `UNKNOWN` and stop. Circuit breakers (persisted) skip dead
+   providers and half-open with a single trial.
+10. **Durability.** Merchants, payments, attempts, history, provider config,
    chaos faults, mission awards and ledger entries survive a restart
    (SQLite file, WAL). Providers are seeded with `INSERT OR IGNORE` so
    user-modified config is never reset.
@@ -69,11 +81,17 @@ Dashboard / curl
       → transition + attempt + history persisted
       → SUCCEEDED also posts ledger settlement in the same DB transaction
       → TIMEOUT becomes UNKNOWN (no fallback attempt, no ledger posting)
+      → every transition writes an outbox event in the same transaction
+  → events.dispatch (API call or background worker)
+      → publishes to payment-events / ledger-events topics
+      → notification-worker + analytics-worker consume independently
+        (own lag/offset, dedupe, bounded retry -> DLQ)
 ```
 
 ## Evolution path (per PRD)
 
 SQLite (Phase 2) → PostgreSQL schemas per context (same tables/constraints,
-see ADR 0002) → introduce Kafka events and workers → extract simulation and
+see ADR 0002) → swap simulated bus/cache for Kafka/Redis behind the same
+`emit()`/cache seams (ADR 0003) → extract simulation and
 AI services → React frontend → OpenTelemetry/Grafana → Docker/Azure. The
 module boundaries above are the seams for each extraction.

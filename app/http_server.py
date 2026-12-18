@@ -4,7 +4,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import academy, chaos, ledger
+from . import academy, chaos, events, ledger
 from .dashboard import HTML
 from .errors import ApiError
 from .merchant import authenticate, register_merchant
@@ -75,7 +75,8 @@ def make_handler(store):
 
             if method == "POST" and path == "/api/v1/payments":
                 payment, replayed = create_payment(
-                    store, merchant, self._body(), self.headers.get("Idempotency-Key"))
+                    store, merchant, self._body(), self.headers.get("Idempotency-Key"),
+                    correlation_id=self.correlation_id)
                 extra = {"Idempotent-Replay": "true"} if replayed else {}
                 return self._send(200 if replayed else 201, payment, extra=extra)
             if method == "GET" and path == "/api/v1/payments":
@@ -128,6 +129,29 @@ def make_handler(store):
             if method == "GET" and path == "/api/v1/ledger/balance":
                 return self._send(200, ledger.balance(store, merchant))
 
+            if method == "GET" and path == "/api/v1/events":
+                items = events.list_events(
+                    store, merchant, query.get("type", [None])[0],
+                    query.get("status", [None])[0])
+                return self._send(200, {"events": items, "count": len(items)})
+            if method == "POST" and path == "/api/v1/events/dispatch":
+                self._body()
+                return self._send(200, events.dispatch(store))
+            if method == "POST" and path == "/api/v1/events/redeliver":
+                body = self._body()
+                result = events.redeliver(store, merchant, body.get("consumer"),
+                                          body.get("eventId"))
+                if not result:
+                    raise ApiError(404, "NOT_FOUND", "Event or consumer not found")
+                return self._send(200, result)
+            if method == "GET" and path == "/api/v1/events/consumers":
+                return self._send(200, events.consumers_status(store, merchant))
+            if method == "GET" and path == "/api/v1/events/dlq":
+                items = events.list_dlq(store, merchant)
+                return self._send(200, {"deadLetters": items, "count": len(items)})
+            if method == "GET" and path == "/api/v1/cache/stats":
+                return self._send(200, store.cache.stats())
+
             raise ApiError(404, "NOT_FOUND", f"No route for {method} {path}")
 
         def _patch_provider(self, code_or_id):
@@ -146,12 +170,28 @@ def make_handler(store):
                         raise ApiError(400, "VALIDATION_ERROR",
                                        f"behaviour must be one of {BEHAVIOURS}")
                     provider.behaviour = behaviour
-                for field, attr in (("latency_ms", "latency_ms"), ("latencyMs", "latency_ms"),
-                                    ("timeout_ms", "timeout_ms"), ("timeoutMs", "timeout_ms")):
+                int_fields = (("latency_ms", "latency_ms", 0), ("latencyMs", "latency_ms", 0),
+                              ("timeout_ms", "timeout_ms", 0), ("timeoutMs", "timeout_ms", 0),
+                              ("retry_max_attempts", "retry_max_attempts", 1),
+                              ("retryMaxAttempts", "retry_max_attempts", 1),
+                              ("retry_backoff_ms", "retry_backoff_ms", 0),
+                              ("retryBackoffMs", "retry_backoff_ms", 0),
+                              ("transient_failures", "transient_failures", 0),
+                              ("transientFailures", "transient_failures", 0),
+                              ("breaker_failure_threshold", "breaker_failure_threshold", 1),
+                              ("breakerFailureThreshold", "breaker_failure_threshold", 1),
+                              ("breaker_reset_timeout_ms", "breaker_reset_timeout_ms", 0),
+                              ("breakerResetTimeoutMs", "breaker_reset_timeout_ms", 0))
+                for field, attr, minimum in int_fields:
                     if field in body:
-                        if not isinstance(body[field], int) or body[field] < 0:
-                            raise ApiError(400, "VALIDATION_ERROR", f"{field} must be a non-negative integer")
-                        setattr(provider, attr, body[field])
+                        value = body[field]
+                        if not isinstance(value, int) or isinstance(value, bool) \
+                                or value < minimum or value > 600000:
+                            raise ApiError(400, "VALIDATION_ERROR",
+                                           f"{field} must be an integer >= {minimum}")
+                        setattr(provider, attr, value)
+                if body.get("resetBreaker") is True:
+                    provider.reset_breaker()
                 store.save_provider(provider)
                 return provider.to_dict()
 

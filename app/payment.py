@@ -12,8 +12,9 @@ final status transition.
 """
 import re
 import sqlite3
+import time
 
-from . import ledger
+from . import events, ledger
 from .errors import ApiError, InvalidTransition
 from .provider import route
 from .util import fingerprint, new_id, now_iso
@@ -27,7 +28,14 @@ TRANSITIONS = {
 }
 
 
-def transition(store, payment, to_status, reason):
+_EVENT_FOR_STATUS = {"SUCCEEDED": "payment.succeeded",
+                     "FAILED": "payment.failed",
+                     "UNKNOWN": "payment.unknown"}
+
+
+def transition(store, payment, to_status, reason, event_type=None):
+    """State transition + history + outbox event. Callers wrap this in
+    store.transaction() so all three commit (or roll back) together."""
     if to_status not in TRANSITIONS[payment["status"]]:
         raise InvalidTransition(f"{payment['status']} -> {to_status} is not allowed")
     store.insert_history({
@@ -38,6 +46,14 @@ def transition(store, payment, to_status, reason):
     payment["status"] = to_status
     payment["updatedAt"] = now_iso()
     store.update_payment(payment)
+    event_type = event_type or _EVENT_FOR_STATUS.get(to_status)
+    if event_type:
+        events.emit(store, event_type, payment["id"], payment["merchantId"],
+                    payment.get("correlationId"),
+                    {"paymentId": payment["id"], "status": to_status,
+                     "amount": payment["amount"], "currency": payment["currency"],
+                     "providerCode": payment.get("providerCode"),
+                     "reason": reason})
 
 
 def validate_payload(body):
@@ -69,15 +85,20 @@ def _replay_or_conflict(store, existing, existing_fingerprint, print_fingerprint
     return existing, True
 
 
-def create_payment(store, merchant, body, idempotency_key):
-    """Return (payment, replayed). Exactly one payment per idempotency key."""
+def create_payment(store, merchant, body, idempotency_key, correlation_id=None):
+    """Return (payment, replayed). Exactly one payment per idempotency key.
+
+    Retry/fallback safety (Release 2): only CONNECTION_ERROR — where the
+    provider never accepted the payment — is retried (bounded, with
+    backoff) and may fall back to the next provider. A decline (FAILED) is
+    definitive; a TIMEOUT is ambiguous -> UNKNOWN, never retried anywhere.
+    Circuit breakers record every outcome; an OPEN breaker is skipped by
+    routing so traffic falls back instead of hammering a dead provider.
+    """
     if not idempotency_key:
         raise ApiError(400, "VALIDATION_ERROR", "Idempotency-Key header is required")
     payload = validate_payload(body)
     print_fingerprint = fingerprint(payload)
-    # Creation still runs under one in-process lock (serialising the mock
-    # provider call), but correctness no longer depends on it alone: the
-    # UNIQUE(merchant_id, idempotency_key) constraint is the real guard.
     with store.lock:
         existing, existing_fp = store.payment_by_idempotency(
             merchant["id"], idempotency_key)
@@ -88,6 +109,7 @@ def create_payment(store, merchant, body, idempotency_key):
             "id": new_id(), "merchantId": merchant["id"], **payload,
             "status": "CREATED", "providerCode": None, "providerReference": None,
             "fallbackUsed": False, "replayCount": 0, "resolvedFromUnknown": False,
+            "correlationId": correlation_id or new_id(),
             "createdAt": now_iso(), "updatedAt": now_iso(),
         }
         try:
@@ -97,46 +119,71 @@ def create_payment(store, merchant, body, idempotency_key):
                     "id": new_id(), "paymentId": payment["id"], "fromStatus": None,
                     "toStatus": "CREATED", "reason": "Payment created",
                     "createdAt": now_iso()})
+                events.emit(store, "payment.created", payment["id"],
+                            merchant["id"], payment["correlationId"],
+                            {"paymentId": payment["id"], "status": "CREATED",
+                             "amount": payment["amount"],
+                             "currency": payment["currency"]})
         except sqlite3.IntegrityError:
-            # Lost a race against another writer: the constraint held, so
-            # replay/conflict against the payment that actually exists.
             existing, existing_fp = store.payment_by_idempotency(
                 merchant["id"], idempotency_key)
             return _replay_or_conflict(store, existing, existing_fp, print_fingerprint)
 
-        transition(store, payment, "PROCESSING", "Routing to provider")
-        provider = route(store.providers)
-        if provider is None:
-            transition(store, payment, "FAILED", "No healthy provider available")
-            return payment, False
-
-        payment["providerCode"] = provider.code
-        payment["fallbackUsed"] = provider.priority > 1
-        store.update_payment(payment)
-        attempt = {"id": new_id(), "paymentId": payment["id"],
-                   "providerCode": provider.code, "status": "PENDING",
-                   "providerReference": None, "error": None,
-                   "startedAt": now_iso(), "finishedAt": None}
-        store.insert_attempt(attempt)
-
-        outcome, reference, error = provider.charge(payment)
-        attempt.update(status=outcome, providerReference=reference,
-                       error=error, finishedAt=now_iso())
-        payment["providerReference"] = reference
-        # Final transition + attempt + ledger settlement commit together:
-        # a SUCCEEDED payment can never exist without its ledger posting.
         with store.transaction():
-            store.update_attempt(attempt)
-            if outcome == "TIMEOUT":
-                # Ambiguous. Do NOT fall back to another provider, post nothing.
-                transition(store, payment, "UNKNOWN",
-                           "Provider timed out; outcome unknown, not retried")
-            else:
-                transition(store, payment, outcome,
-                           error or "Provider confirmed success")
+            transition(store, payment, "PROCESSING", "Routing to provider")
+
+        tried = []
+        while True:
+            provider = route(store.providers, exclude=tried)
+            if provider is None:
+                with store.transaction():
+                    transition(store, payment, "FAILED",
+                               "No healthy provider available")
+                return payment, False
+            tried.append(provider.code)
+            payment["providerCode"] = provider.code
+            payment["fallbackUsed"] = provider.priority > 1 or len(tried) > 1
+            store.update_payment(payment)
+
+            outcome = reference = error = None
+            for attempt_no in range(1, provider.retry_max_attempts + 1):
+                attempt = {"id": new_id(), "paymentId": payment["id"],
+                           "providerCode": provider.code, "status": "PENDING",
+                           "providerReference": None, "error": None,
+                           "startedAt": now_iso(), "finishedAt": None}
+                store.insert_attempt(attempt)
+                outcome, reference, error = provider.charge(payment)
+                attempt.update(status=outcome, providerReference=reference,
+                               error=error, finishedAt=now_iso())
+                store.update_attempt(attempt)
+                # Persist transient-failure countdown + breaker outcome.
                 if outcome == "SUCCEEDED":
-                    ledger.post_payment_success(store, payment)
-        return payment, False
+                    provider.record_success()
+                else:
+                    provider.record_failure()
+                store.save_provider(provider)
+                if outcome != "CONNECTION_ERROR":
+                    break
+                if attempt_no < provider.retry_max_attempts:
+                    time.sleep(provider.retry_backoff_ms / 1000 * attempt_no)
+            if outcome == "CONNECTION_ERROR":
+                # Never accepted by this provider: safe to fall back.
+                continue
+
+            payment["providerReference"] = reference
+            # Final transition + outbox event + ledger settlement commit
+            # together: a SUCCEEDED payment can never exist without its
+            # ledger posting and its payment.succeeded event.
+            with store.transaction():
+                if outcome == "TIMEOUT":
+                    transition(store, payment, "UNKNOWN",
+                               "Provider timed out; outcome unknown, not retried")
+                else:
+                    transition(store, payment, outcome,
+                               error or "Provider confirmed success")
+                    if outcome == "SUCCEEDED":
+                        ledger.post_payment_success(store, payment)
+            return payment, False
 
 
 def get_payment(store, merchant, payment_id):
@@ -157,7 +204,8 @@ def resolve_payment(store, merchant, payment_id, body):
                            f"Only UNKNOWN payments can be resolved (current: {payment['status']})")
         with store.transaction():
             transition(store, payment, outcome,
-                       (body or {}).get("reason") or "Resolved after provider investigation")
+                       (body or {}).get("reason") or "Resolved after provider investigation",
+                       event_type="payment.resolved")
             payment["resolvedFromUnknown"] = True
             store.update_payment(payment)
             if outcome == "SUCCEEDED":

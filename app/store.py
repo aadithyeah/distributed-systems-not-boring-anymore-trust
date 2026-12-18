@@ -19,6 +19,7 @@ import threading
 from contextlib import contextmanager
 from functools import wraps
 
+from .cache import TTLCache
 from .provider import Provider
 from .util import new_id, now_iso
 
@@ -143,6 +144,74 @@ MIGRATIONS = [
     CREATE INDEX idx_ledger_entries_txn ON ledger_entries(transaction_id, seq);
     CREATE INDEX idx_ledger_entries_account ON ledger_entries(account_id, currency);
     """),
+    (3, """
+    ALTER TABLE providers ADD COLUMN retry_max_attempts INTEGER NOT NULL DEFAULT 3;
+    ALTER TABLE providers ADD COLUMN retry_backoff_ms INTEGER NOT NULL DEFAULT 10;
+    ALTER TABLE providers ADD COLUMN transient_failures INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE providers ADD COLUMN breaker_failure_threshold INTEGER NOT NULL DEFAULT 3;
+    ALTER TABLE providers ADD COLUMN breaker_reset_timeout_ms INTEGER NOT NULL DEFAULT 30000;
+    ALTER TABLE providers ADD COLUMN breaker_state TEXT NOT NULL DEFAULT 'CLOSED';
+    ALTER TABLE providers ADD COLUMN breaker_failure_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE providers ADD COLUMN breaker_opened_at_ms INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE payments ADD COLUMN correlation_id TEXT;
+    CREATE TABLE outbox_events (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        topic TEXT NOT NULL,
+        event_type TEXT NOT NULL,
+        aggregate_type TEXT NOT NULL,
+        aggregate_id TEXT NOT NULL,
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        payload_json TEXT NOT NULL,
+        correlation_id TEXT,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        created_at TEXT NOT NULL,
+        published_at TEXT
+    );
+    CREATE TABLE consumer_deliveries (
+        id TEXT PRIMARY KEY,
+        consumer_name TEXT NOT NULL,
+        event_id TEXT NOT NULL REFERENCES outbox_events(id),
+        topic TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'PENDING',
+        attempts INTEGER NOT NULL DEFAULT 0,
+        last_error TEXT,
+        correlation_id TEXT,
+        created_at TEXT NOT NULL,
+        processed_at TEXT,
+        UNIQUE (consumer_name, event_id)
+    );
+    CREATE TABLE processed_events (
+        consumer_name TEXT NOT NULL,
+        event_id TEXT NOT NULL,
+        correlation_id TEXT,
+        processed_at TEXT NOT NULL,
+        PRIMARY KEY (consumer_name, event_id)
+    );
+    CREATE TABLE consumer_controls (
+        consumer_name TEXT PRIMARY KEY,
+        fail_mode TEXT NOT NULL DEFAULT 'none'
+    );
+    CREATE TABLE system_controls (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    );
+    CREATE TABLE notifications (
+        id TEXT PRIMARY KEY,
+        event_id TEXT NOT NULL UNIQUE,
+        merchant_id TEXT NOT NULL,
+        message TEXT NOT NULL,
+        correlation_id TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE analytics_counters (
+        metric TEXT PRIMARY KEY,
+        count INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX idx_outbox_status ON outbox_events(status, seq);
+    CREATE INDEX idx_outbox_merchant ON outbox_events(merchant_id, seq);
+    CREATE INDEX idx_deliveries_status ON consumer_deliveries(status, consumer_name);
+    """),
 ]
 
 SEED_PROVIDERS = [
@@ -162,6 +231,7 @@ def _payment_dict(row):
         "fallbackUsed": bool(row["fallback_used"]),
         "replayCount": row["replay_count"],
         "resolvedFromUnknown": bool(row["resolved_from_unknown"]),
+        "correlationId": row["correlation_id"] if "correlation_id" in row.keys() else None,
         "createdAt": row["created_at"], "updatedAt": row["updated_at"],
     }
 
@@ -182,12 +252,32 @@ class Store:
         self.conn.execute("PRAGMA foreign_keys = ON")
         if self.db_path != ":memory:":
             self.conn.execute("PRAGMA journal_mode = WAL")
+        self.cache = TTLCache()
+        self._dispatcher = None
         self._migrate()
         self._seed_providers()
+        row = self.conn.execute(
+            "SELECT value FROM system_controls WHERE key='cache_outage'").fetchone()
+        self.cache.outage = bool(row) and row[0] == "1"
 
     def close(self):
+        if self._dispatcher:
+            self._dispatcher.stop()
         with self.lock:
             self.conn.close()
+
+    def start_background_dispatcher(self, interval_seconds=1.0):
+        from .events import BackgroundDispatcher
+        self._dispatcher = BackgroundDispatcher(self, interval_seconds).start()
+        return self._dispatcher
+
+    def set_cache_outage(self, outage):
+        with self.lock, self.transaction():
+            self.conn.execute(
+                "INSERT INTO system_controls(key, value) VALUES ('cache_outage', ?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                ("1" if outage else "0",))
+        self.cache.outage = outage
 
     @contextmanager
     def transaction(self):
@@ -240,10 +330,18 @@ class Store:
                  merchant["status"], merchant["created_at"]))
 
     def merchant_by_key_hash(self, key_hash):
+        # Cached by key *hash* (never the raw key); cache outage falls
+        # through to the DB — graceful degradation, auth keeps working.
+        cached = self.cache.get(f"merchant:{key_hash}")
+        if cached is not None:
+            return dict(cached)
         with self.lock:
             row = self.conn.execute(
                 "SELECT * FROM merchants WHERE api_key_hash = ?", (key_hash,)).fetchone()
-            return dict(row) if row else None
+            merchant = dict(row) if row else None
+        if merchant:
+            self.cache.set(f"merchant:{key_hash}", merchant)
+        return merchant
 
     @property
     def merchants(self):
@@ -252,24 +350,48 @@ class Store:
 
     # -- providers ---------------------------------------------------------
     @property
-    @_locked
     def providers(self):
-        result = {}
-        for r in self.conn.execute("SELECT * FROM providers ORDER BY priority"):
-            result[r["code"]] = Provider(
-                code=r["code"], name=r["name"], priority=r["priority"], id=r["id"],
-                enabled=bool(r["enabled"]), outage=bool(r["outage"]),
-                behaviour=r["behaviour"], latency_ms=r["latency_ms"],
-                timeout_ms=r["timeout_ms"])
-        return result
+        # Provider config is cached (TTL, invalidated on every save).
+        # Callers get fresh Provider objects built from the cached snapshot,
+        # so mutating one never corrupts the cache. Cache outage -> DB read.
+        rows = self.cache.get("providers")
+        if rows is None:
+            with self.lock:
+                rows = [dict(r) for r in self.conn.execute(
+                    "SELECT * FROM providers ORDER BY priority")]
+            self.cache.set("providers", rows)
+        return {r["code"]: Provider(
+            code=r["code"], name=r["name"], priority=r["priority"], id=r["id"],
+            enabled=bool(r["enabled"]), outage=bool(r["outage"]),
+            behaviour=r["behaviour"], latency_ms=r["latency_ms"],
+            timeout_ms=r["timeout_ms"],
+            retry_max_attempts=r["retry_max_attempts"],
+            retry_backoff_ms=r["retry_backoff_ms"],
+            transient_failures=r["transient_failures"],
+            breaker_failure_threshold=r["breaker_failure_threshold"],
+            breaker_reset_timeout_ms=r["breaker_reset_timeout_ms"],
+            breaker_state=r["breaker_state"],
+            breaker_failure_count=r["breaker_failure_count"],
+            breaker_opened_at_ms=r["breaker_opened_at_ms"]) for r in rows}
 
     def save_provider(self, provider):
         with self.lock:
             self.conn.execute(
                 "UPDATE providers SET enabled=?, outage=?, behaviour=?, "
-                "latency_ms=?, timeout_ms=? WHERE code=?",
+                "latency_ms=?, timeout_ms=?, retry_max_attempts=?, "
+                "retry_backoff_ms=?, transient_failures=?, "
+                "breaker_failure_threshold=?, breaker_reset_timeout_ms=?, "
+                "breaker_state=?, breaker_failure_count=?, "
+                "breaker_opened_at_ms=? WHERE code=?",
                 (int(provider.enabled), int(provider.outage), provider.behaviour,
-                 provider.latency_ms, provider.timeout_ms, provider.code))
+                 provider.latency_ms, provider.timeout_ms,
+                 provider.retry_max_attempts, provider.retry_backoff_ms,
+                 provider.transient_failures,
+                 provider.breaker_failure_threshold,
+                 provider.breaker_reset_timeout_ms, provider.breaker_state,
+                 provider.breaker_failure_count,
+                 provider.breaker_opened_at_ms, provider.code))
+        self.cache.invalidate("providers")
 
     # -- payments ----------------------------------------------------------
     def insert_payment(self, payment, idempotency_key, fingerprint):
@@ -280,14 +402,14 @@ class Store:
                 "merchant_reference, description, status, provider_code, "
                 "provider_reference, fallback_used, replay_count, "
                 "resolved_from_unknown, idempotency_key, payload_fingerprint, "
-                "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "created_at, updated_at, correlation_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (payment["id"], payment["merchantId"], payment["amount"],
                  payment["currency"], payment["merchantReference"],
                  payment["description"], payment["status"], payment["providerCode"],
                  payment["providerReference"], int(payment["fallbackUsed"]),
                  payment["replayCount"], int(payment["resolvedFromUnknown"]),
                  idempotency_key, fingerprint, payment["createdAt"],
-                 payment["updatedAt"]))
+                 payment["updatedAt"], payment.get("correlationId")))
 
     @_locked
     def payment_by_idempotency(self, merchant_id, idempotency_key):

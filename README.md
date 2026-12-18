@@ -11,12 +11,11 @@ failures, and learn why `UNKNOWN` is not `FAILED`.
 This is a **simple, working slice** of the full PayFlow PRD
 (a 24-week Java 21 / Spring Boot / React / PostgreSQL / Kafka / Redis platform).
 To make it runnable anywhere with zero setup, it is implemented in
-**Python 3.12, standard library only** — no dependencies. **Phase 1**
-(Payment Foundation + Chaos/Academy taste) and **Phase 2** (SQLite
-persistence + double-entry ledger) are implemented. See
-[docs/adr/0001-simple-python-phase1.md](docs/adr/0001-simple-python-phase1.md)
-and [docs/adr/0002-sqlite-persistence-and-ledger.md](docs/adr/0002-sqlite-persistence-and-ledger.md)
-for why, and the roadmap mapping below for what comes next.
+**Python 3.12, standard library only** — no dependencies. **Phase 1** (Payment Foundation), **Phase 2** (SQLite persistence +
+double-entry ledger) and **Release 2 + 3** (circuit breaker/retries +
+transactional outbox, simulated Kafka-style consumers/DLQ, TTL cache) are
+implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
+roadmap mapping below for what comes next.
 
 Implemented and tested:
 
@@ -44,10 +43,26 @@ Implemented and tested:
   exactly once — debit `provider_clearing:{provider}`, credit
   `merchant_payable:{merchant}` — balanced by construction, balances derived
   from entries, trial balance always zero; `FAILED`/`UNKNOWN` post nothing
+- **Circuit breaker + safe retries (Release 2):** per-provider breaker
+  (CLOSED/OPEN/HALF_OPEN, persisted) skips dead providers so traffic falls
+  back; bounded retries with backoff **only** for `CONNECTION_ERROR` (the
+  provider never accepted the payment) — declines and timeouts/`UNKNOWN`
+  are never retried
+- **Transactional outbox + consumers (Release 3):** payment/ledger events
+  commit in the same DB transaction as the state change; a dispatcher
+  publishes them to `payment-events`/`ledger-events` topics consumed by
+  `notification-worker` and `analytics-worker` groups with independent
+  lag/offset, at-least-once delivery, idempotent handlers, bounded
+  retry → DLQ. *Simulated Kafka semantics — no real Kafka; see
+  [ADR 0003](docs/adr/0003-outbox-and-simulated-messaging.md)*
+- **TTL cache (Release 3):** in-process Redis stand-in for provider config
+  and merchant lookup, invalidated on config change; cache-outage fault
+  degrades gracefully to the DB
 
-Not implemented (later PRD phases): reconciliation imports, Kafka/Redis,
-React frontend, AI Copilot, auth beyond API keys, webhooks, refunds,
-payouts/settlement batches. Nothing here fakes those.
+Not implemented (later PRD phases): reconciliation imports, real
+Kafka/Redis clusters, React frontend, AI Copilot, auth beyond API keys,
+webhooks, refunds, payouts/settlement batches. Nothing here fakes those —
+simulated pieces are labelled as simulations.
 
 ## Quickstart
 
@@ -106,13 +121,39 @@ curl -s localhost:8000/api/v1/ledger/balance -H "Authorization: Bearer $KEY"
 curl -s localhost:8000/api/v1/ledger/transactions -H "Authorization: Bearer $KEY"
 curl -s localhost:8000/api/v1/ledger/accounts -H "Authorization: Bearer $KEY"
 # Restart the server: merchant, payments and ledger are all still there.
+
+# 7. Events: dispatch the outbox to consumers, inspect lag / DLQ
+curl -s -X POST localhost:8000/api/v1/events/dispatch -H "Authorization: Bearer $KEY" -d '{}'
+curl -s localhost:8000/api/v1/events -H "Authorization: Bearer $KEY"
+curl -s localhost:8000/api/v1/events/consumers -H "Authorization: Bearer $KEY"
+curl -s localhost:8000/api/v1/events/dlq -H "Authorization: Bearer $KEY"
+# Break a consumer: its deliveries retry (bounded) then dead-letter,
+# while the other consumer group keeps flowing.
+curl -s -X POST localhost:8000/api/v1/chaos/faults -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{"target":"notification-worker","faultType":"CONSUMER_FAILURE","parameters":{}}'
+
+# 8. Reliability: breaker state rides along in the providers view.
+# Configure via PATCH, e.g. open after 2 failures, half-open after 5s:
+curl -s -X PATCH localhost:8000/api/v1/providers/MOCK_PROVIDER_A \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"breaker_failure_threshold":2,"breaker_reset_timeout_ms":5000,"retry_max_attempts":3}'
+curl -s localhost:8000/api/v1/cache/stats -H "Authorization: Bearer $KEY"
 ```
 
 Other endpoints: `GET /health`, `GET /api/v1/payments/{id}`,
 `GET /api/v1/payments/{id}/attempts`, `GET /api/v1/payments/{id}/history`,
-`PATCH /api/v1/providers/{code}` (`enabled`, `behaviour`, `latency_ms`,
-`timeout_ms`), `GET/DELETE /api/v1/chaos/faults`, `GET /api/v1/missions`,
-`GET /api/v1/ledger/accounts|transactions|balance` (merchant-scoped).
+`PATCH /api/v1/providers/{code}` (`enabled`, `behaviour` incl.
+`connection_error`, `latency_ms`, `timeout_ms`, `retry_max_attempts`,
+`retry_backoff_ms`, `transient_failures`, `breaker_failure_threshold`,
+`breaker_reset_timeout_ms`, `resetBreaker`), `GET/DELETE /api/v1/chaos/faults`
+(fault types: `OUTAGE`, `LATENCY`, `CONSUMER_FAILURE`, `CACHE_OUTAGE`),
+`GET /api/v1/missions`, `GET /api/v1/ledger/accounts|transactions|balance`,
+`GET /api/v1/events?type=&status=`, `POST /api/v1/events/dispatch`,
+`POST /api/v1/events/redeliver`, `GET /api/v1/events/consumers`,
+`GET /api/v1/events/dlq`, `GET /api/v1/cache/stats` (all merchant-scoped
+where payment data is exposed). Optional background dispatcher:
+`PAYFLOW_EVENT_WORKER=1 python3 -m app`.
 
 ## Ledger model
 
@@ -148,6 +189,9 @@ tests/test_api.py    Phase 1 suite (auth, lifecycle, 50-thread idempotency,
                      UNKNOWN/no-blind-retry, fallback, missions, dashboard)
 tests/test_phase2.py Phase 2 suite (restart durability, DB unique constraint,
                      ledger posting/balance/isolation, no-secrets-in-responses)
+tests/test_phase3.py Release 2+3 suite (breaker open/half-open, safe retries,
+                     concurrent resolve, outbox atomicity, consumers/DLQ/lag,
+                     duplicate delivery, cache hit/invalidation/outage)
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -160,7 +204,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Chaos Arena (outage, latency experiments) | 🟡 First two experiments |
 | Academy (missions, XP) | 🟡 First 3 missions, state-verified XP |
 | Persistence | 🟡 SQLite now (migrations, WAL, unique idempotency constraint); PostgreSQL/Flyway is the PRD target |
-| Redis, Kafka events | ⬜ Next distributed-systems phase |
+| Reliability (breaker, retries) + event-driven (outbox, consumers, DLQ, cache) | ✅ Semantics real, Kafka/Redis transport simulated (ADR 0003) |
 | Ledger (double-entry) | ✅ Settlement posting, derived balances, trial balance |
 | Reconciliation imports | ⬜ Later phase per PRD |
 | React + TypeScript frontend, Architecture Studio | ⬜ Dashboard is the placeholder |
@@ -176,6 +220,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   call, so payments serialise within a process. The DB unique constraints
   (idempotency, one ledger posting per payment) are the real invariants.
 - Ledger covers settlement only: no payouts, refunds, fees, or FX.
+- Messaging is simulated in-process/SQLite: no partitioning, replication,
+  rebalancing or cross-process consumers. The outbox, dedupe, lag and DLQ
+  semantics are the real patterns; the transport is not Kafka. Same for
+  the cache vs Redis. ADR 0003 maps the path to the real systems.
 - Mock providers only; no real money, no PCI scope, do not use in production.
 - API keys are bearer secrets over plain HTTP locally; use TLS anywhere else.
 
