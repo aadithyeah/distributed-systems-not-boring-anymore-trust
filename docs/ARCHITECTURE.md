@@ -13,7 +13,7 @@ monolith), mirroring the future Spring modules.
 | Payment Orchestration | `app/payment.py` | Lifecycle, attempts, idempotency, UNKNOWN rule, resolution | Provider internals |
 | Provider Integration | `app/provider.py` | Adapter contract (`charge()`), mock providers, health, priority routing | Payment transitions |
 | Simulation Engine | `app/chaos.py`, `app/experiments.py` | Fault injection, experiment lifecycle, seeded traffic, fault schedule, metrics, deterministic replay, snapshot/restore isolation | Payment state — faults only change provider/consumer/cache runtime behaviour |
-| Game / Learning Engine | `app/academy.py` | Mission catalog, XP verified against stored state | Client-reported completion |
+| Game / Learning Engine | `app/content.py`, `app/academy.py` | Curriculum/mission/achievement catalog, campaign flow, XP/levels/leaderboard verified against stored state, Architecture Studio runtime view | Client-reported completion — payloads cannot award XP |
 | Ledger & Financial Accounting | `app/ledger.py` | Double-entry settlement, derived balances, trial balance | Payment state, payouts/refunds (later) |
 | Event Processing / Notifications | `app/events.py` | Transactional outbox, topics, consumer groups, lag, retry/DLQ, workers | Payment decisions — consumers only react to committed events |
 | (cache) | `app/cache.py` | TTL cache for provider config + merchant lookup, stats | Being a dependency: outage degrades to DB |
@@ -70,7 +70,14 @@ foreign keys, WAL, unique constraints), `app/http_server.py`
    baseline snapshot/restore means faults never leak past stop/reset,
    even after a mid-traffic failure. One experiment runs at a time
    because providers are global (ADR 0004).
-11. **Durability.** Merchants, payments, attempts, history, provider config,
+11. **XP is proved, never claimed (Release 5).** Mission/achievement
+    completion is evaluated only from stored state (payments, ledger,
+    events/DLQ, experiments, persisted `academy_evidence` for transient
+    events like duplicate absorption and breaker recovery). Submit
+    payloads are ignored; awards are PK-idempotent under concurrency;
+    prerequisites gate start/submit; the leaderboard exposes name/XP/
+    level only. XP/evidence survive experiment reset and restart.
+12. **Durability.** Merchants, payments, attempts, history, provider config,
    chaos faults, mission awards and ledger entries survive a restart
    (SQLite file, WAL). Providers are seeded with `INSERT OR IGNORE` so
    user-modified config is never reset. Experiments, their faults,
@@ -101,7 +108,11 @@ Starry Night design tokens (`:root` in `app/dashboard.py`): deep indigo
 night sky, gold/amber swirl accents, generated starfield (inline canvas),
 glassy cards, incident-scenario framing with metric-derived explanations.
 No external assets/fonts; `prefers-reduced-motion` disables animation.
-Release 5 (Academy campaign/levels/visualisation) inherits these tokens.
+Release 5 inherits these tokens for the Academy campaign map, XP bar,
+achievement cards, Architecture Studio topology and the Live
+Observatory — a 1.5s-polling animated scene (flow lines, rerouting,
+UNKNOWN limbo chip, lag bars, breaker icons, star-burst celebrations)
+driven by real `/architecture` + payments + profile state.
 
 ## Evolution path (per PRD)
 

@@ -164,10 +164,21 @@ def create_payment(store, merchant, body, idempotency_key, correlation_id=None):
                                latencyMs=int((time.monotonic() - _started) * 1000))
                 store.update_attempt(attempt)
                 # Persist transient-failure countdown + breaker outcome.
+                prev_circuit = provider.circuit_state
+                prev_opened_at = provider.breaker_opened_at_ms
                 if outcome == "SUCCEEDED":
                     provider.record_success()
+                    if prev_circuit in ("OPEN", "HALF_OPEN"):
+                        store.record_evidence(
+                            merchant["id"], "breaker_recovered",
+                            f"{provider.code}:{prev_opened_at}")
                 else:
                     provider.record_failure()
+                    if prev_circuit != "OPEN" and \
+                            provider.circuit_state == "OPEN":
+                        store.record_evidence(
+                            merchant["id"], "breaker_opened",
+                            f"{provider.code}:{provider.breaker_opened_at_ms}")
                 store.save_provider(provider)
                 if outcome != "CONNECTION_ERROR":
                     break
@@ -190,6 +201,10 @@ def create_payment(store, merchant, body, idempotency_key, correlation_id=None):
                                error or "Provider confirmed success")
                     if outcome == "SUCCEEDED":
                         ledger.post_payment_success(store, payment)
+                        if store.cache.outage:
+                            store.record_evidence(
+                                merchant["id"], "cache_outage_payment",
+                                payment["id"])
             return payment, False
 
 
@@ -217,4 +232,8 @@ def resolve_payment(store, merchant, payment_id, body):
             store.update_payment(payment)
             if outcome == "SUCCEEDED":
                 ledger.post_payment_success(store, payment)
+                if store.cache.outage:
+                    store.record_evidence(merchant["id"],
+                                          "cache_outage_payment",
+                                          payment["id"])
         return payment

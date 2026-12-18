@@ -119,12 +119,49 @@ def make_handler(store):
                 self._body()
                 return self._send(200, chaos.reset_faults(store))
 
+            if method == "GET" and path == "/api/v1/courses":
+                return self._send(200, academy.list_courses(store, merchant))
+            match = re.fullmatch(r"/api/v1/courses/([^/]+)", path)
+            if method == "GET" and match:
+                return self._send(200, academy.get_course(
+                    store, merchant, match.group(1)))
+            match = re.fullmatch(r"/api/v1/lessons/([^/]+)", path)
+            if method == "GET" and match:
+                return self._send(200, academy.get_lesson(match.group(1)))
             if method == "GET" and path == "/api/v1/missions":
-                return self._send(200, {"missions": academy.MISSIONS})
+                return self._send(200, academy.list_missions(store, merchant))
             if method in ("GET", "POST") and path == "/api/v1/missions/progress":
                 if method == "POST":
-                    self._body()
+                    self._body()  # payload ignored: XP is proved, not claimed
                 return self._send(200, academy.progress(store, merchant))
+            match = re.fullmatch(r"/api/v1/missions/([^/]+)/(start|submit)", path)
+            if method == "POST" and match:
+                self._body()  # payload ignored by design (see academy.py)
+                fn = (academy.start_mission if match.group(2) == "start"
+                      else academy.submit_mission)
+                return self._send(200, fn(store, merchant, match.group(1)))
+            if method == "GET" and path == "/api/v1/users/me/progress":
+                return self._send(200, academy.player_progress(store, merchant))
+            if method == "GET" and path == "/api/v1/users/me/achievements":
+                return self._send(200, academy.list_achievements(store, merchant))
+            if method == "GET" and path == "/api/v1/users/me/xp":
+                return self._send(200, academy.xp_history(store, merchant))
+            if method == "GET" and path == "/api/v1/leaderboard":
+                raw_limit = query.get("limit", [None])[0]
+                if raw_limit is None:
+                    limit = 20
+                else:
+                    try:
+                        limit = int(raw_limit)
+                    except ValueError:
+                        raise ApiError(400, "VALIDATION_ERROR",
+                                       "limit must be an integer")
+                    if str(limit) != raw_limit.strip():
+                        raise ApiError(400, "VALIDATION_ERROR",
+                                       "limit must be an integer")
+                return self._send(200, academy.leaderboard(store, limit))
+            if method == "GET" and path == "/api/v1/architecture":
+                return self._send(200, academy.architecture(store, merchant))
 
             if method == "GET" and path == "/api/v1/ledger/accounts":
                 accounts = ledger.list_accounts(store, merchant)

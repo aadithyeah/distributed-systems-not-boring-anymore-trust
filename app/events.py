@@ -126,6 +126,10 @@ def _process_delivery(store, delivery):
                 (consumer, event_id, event["correlation_id"], now_iso()))
             if cursor.rowcount == 0:
                 outcome = "duplicate"      # at-least-once redelivery: no-op
+                # Academy proof, in the same transaction as the dedupe.
+                store.record_evidence(event["merchant_id"],
+                                      "duplicate_delivery",
+                                      f"{consumer}:{event_id}")
             else:
                 _handle(store, consumer, event)
                 outcome = "processed"
@@ -139,6 +143,9 @@ def _process_delivery(store, delivery):
         store.conn.execute(
             "UPDATE consumer_deliveries SET status=?, attempts=?, last_error=? "
             "WHERE id=?", (status, attempts, str(exc), delivery["id"]))
+        if status == "DLQ":
+            store.record_evidence(event["merchant_id"], "dead_letter",
+                                  delivery["id"])
         return "dlq" if status == "DLQ" else "retry"
 
 

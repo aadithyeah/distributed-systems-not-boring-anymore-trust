@@ -84,6 +84,72 @@ HTML = """<!doctype html>
   border-left:4px solid var(--star);border-radius:12px;
   padding:.85rem 1.1rem;margin:.8rem 0;line-height:1.6}
  .explain b{color:var(--star-bright)}
+
+ .xpbar{height:14px;border-radius:999px;background:rgba(7,11,36,.85);
+  border:1px solid var(--glass-border);overflow:hidden;margin:.4rem 0}
+ .xpbar>div{height:100%;border-radius:999px;
+  background:linear-gradient(90deg,var(--indigo-soft),var(--swirl),var(--star));
+  transition:width .6s ease}
+ .mission{border:1px solid rgba(195,203,255,.25);border-radius:12px;
+  padding:.7rem .9rem;margin:.5rem 0;background:rgba(7,11,36,.45)}
+ .mission.locked{opacity:.55}
+ .mission.completed{border-color:var(--ok)}
+ .mission .meta{color:var(--ink-soft);font-size:.88rem}
+ .badge{display:inline-block;padding:.1rem .6rem;border-radius:999px;
+  font-size:.78rem;font-weight:800;border:1px solid var(--glass-border)}
+ .badge.completed{color:var(--ok)} .badge.locked{color:var(--ink-soft)}
+ .badge.available{color:var(--star-bright)}
+ .topo{display:flex;flex-wrap:wrap;gap:.55rem;align-items:stretch}
+ .node{flex:1 1 150px;border:1px solid rgba(195,203,255,.35);
+  border-radius:12px;padding:.6rem .75rem;background:rgba(7,11,36,.55);
+  text-align:center}
+ .node b{display:block;color:var(--star-bright)}
+ .node .st{font-weight:800;font-size:.82rem;letter-spacing:.03em}
+ .node.bad{border-color:var(--danger)} .node.warnst{border-color:var(--warn)}
+ .node.good{border-color:var(--ok)}
+ .arrow{align-self:center;color:var(--star);font-weight:900}
+ table{border-collapse:collapse;width:100%}
+ td,th{padding:.35rem .6rem;border-bottom:1px solid rgba(195,203,255,.18);
+  text-align:left}
+
+ /* -- Live Observatory: real-time concept visualisation -- */
+ .scene{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+  gap:.6rem;align-items:stretch;margin:.7rem 0}
+ .lane{border:1px dashed rgba(195,203,255,.35);border-radius:12px;
+  padding:.6rem;text-align:center;background:rgba(7,11,36,.4)}
+ .lane b{display:block;color:var(--star-bright)}
+ .flowline{height:8px;border-radius:999px;margin:.55rem 0;overflow:hidden;
+  background:repeating-linear-gradient(90deg,var(--swirl) 0 14px,transparent 14px 28px);
+  background-size:28px 8px;animation:flowmove .7s linear infinite}
+ .flowline.gold{background:repeating-linear-gradient(90deg,var(--star) 0 14px,transparent 14px 28px);
+  background-size:28px 8px}
+ .flowline.dead{background:repeating-linear-gradient(90deg,#475569 0 14px,transparent 14px 28px);
+  background-size:28px 8px;animation:none;opacity:.55}
+ .flowline.reroute{outline:2px solid var(--ok)}
+ @keyframes flowmove{to{background-position:28px 0}}
+ .chip{display:inline-block;padding:.35rem .85rem;border-radius:999px;
+  font-weight:800;border:1px solid var(--glass-border);margin:.25rem}
+ .chip.UNKNOWN{background:#4a3205;color:var(--warn);border-color:var(--warn);
+  animation:limbo 1s ease-in-out infinite}
+ .chip.SUCCEEDED{background:#0d3b2e;color:var(--ok);border-color:var(--ok)}
+ .chip.FAILED{background:#4c0519;color:#fda4af;border-color:var(--danger)}
+ .chip.PROCESSING,.chip.CREATED{background:#1e2757;color:var(--ink-soft)}
+ @keyframes limbo{0%,100%{transform:translateY(0) rotate(-1.5deg);opacity:.75}
+  50%{transform:translateY(-6px) rotate(1.5deg);opacity:1}}
+ .lagbar{height:10px;border-radius:999px;background:rgba(7,11,36,.85);
+  overflow:hidden;border:1px solid rgba(195,203,255,.3)}
+ .lagbar>div{height:100%;background:linear-gradient(90deg,var(--warn),var(--danger));
+  transition:width .5s ease}
+ .breaker{font-size:1.5rem;line-height:1}
+ .celebrate{position:relative;overflow:hidden}
+ .burst{position:absolute;inset:0;pointer-events:none}
+ .burst span{position:absolute;left:50%;top:55%;font-size:1.3rem;
+  animation:burst 1.4s ease-out forwards}
+ @keyframes burst{to{transform:translate(var(--dx),var(--dy)) scale(1.7) rotate(160deg);opacity:0}}
+ .levelup{animation:levelup 1s ease}
+ @keyframes levelup{0%{transform:scale(1)}40%{transform:scale(1.045)}
+  100%{transform:scale(1)}}
+ .absorbed{color:var(--ok);font-weight:800}
  @media (max-width:640px){body{padding:1.2rem .7rem 2rem}
   section{padding:1rem}button{padding:.5rem .8rem}}
  @media (prefers-reduced-motion:reduce){
@@ -92,7 +158,7 @@ HTML = """<!doctype html>
 </style></head><body>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <h1>🌌 PayFlow — Distributed Systems Lab</h1>
-<p><em>Build it. Break it. Understand it.</em> — a payment system under a swirling night sky.  <span class="tag">Release 4: Chaos Arena</span></p>
+<p><em>Build it. Break it. Understand it.</em> — a payment system under a swirling night sky.  <span class="tag">Release 5: Academy Campaign</span></p>
 
 <section><h2>1. Merchant</h2>
  <input id="name" value="Demo Merchant"><button onclick="register()">Register merchant</button>
@@ -163,6 +229,31 @@ HTML = """<!doctype html>
  <p>Seeded, reproducible experiments: same seed + config + fault schedule
  replays to the same outcome. Stop/reset restore provider config and
  clear faults — the arena always cleans up after itself.</p></section>
+
+
+<section><h2>7. 🎓 Academy — the Starry Night campaign</h2>
+ <p>Ten chapters, fourteen missions, one constellation to complete.
+ XP is <b>proved by backend state</b>, never claimed: start a mission,
+ do the real thing in the system above, then submit and let the
+ backend check its own records.</p>
+ <button onclick="academyView()">Load campaign map</button>
+ <button onclick="architectureView()">🏗️ Architecture Studio (live topology)</button>
+ <button onclick="leaderboardView()">🏆 Leaderboard</button>
+ <div id="academy"></div>
+ <div id="topology"></div>
+</section>
+
+
+<section class="celebrate" id="observatory"><h2>8. 🔭 Live Observatory — watch concepts happen</h2>
+ <p>Not docs — a live scene. Polling real API state every 1.5s: payments
+ flow to providers, traffic <b>reroutes</b> when A dies, UNKNOWN payments
+ hover in limbo, duplicates get absorbed, lag bars grow and drain,
+ breakers trip and recover. Break things above and watch.</p>
+ <button id="liveBtn" onclick="toggleLive()">⏸ Pause live view</button>
+ <span id="liveInfo" class="meta"></span>
+ <div id="scene"><p>Register a merchant, then create payments / inject
+ faults above — the scene updates itself.</p></div>
+</section>
 
 <section><h2>State</h2><pre id="out">Register a merchant to begin.</pre></section>
 
@@ -343,6 +434,213 @@ async function expMetrics(){
   show({metrics,events});
   if (metrics && metrics.byStatus) explainMetrics(metrics);
 }
+
+const esc = x => String(x ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+async function academyView(){
+  const h={headers:{Authorization:'Bearer '+apiKey}};
+  const [courses,profile,ach]=await Promise.all([
+    fetch('/api/v1/courses',h).then(r=>r.json()),
+    fetch('/api/v1/users/me/progress',h).then(r=>r.json()),
+    fetch('/api/v1/users/me/achievements',h).then(r=>r.json())]);
+  show({profile,achievements:ach});
+  if(!profile.rank){document.getElementById('academy').innerHTML=
+    '<p>Register a merchant first.</p>';return;}
+  const next=profile.rank.xpForNextLevel;
+  const pct=next===null?100:Math.round(100*profile.rank.xpIntoLevel/
+    (profile.rank.xpIntoLevel+next));
+  let html='<div class="explain"><b>'+esc(profile.rank.title)+'</b> · Level '+
+    profile.rank.level+' · '+profile.totalXp+' XP · '+
+    profile.missionsCompleted+'/'+profile.missionsTotal+' missions · '+
+    profile.achievementsUnlocked+'/'+profile.achievementsTotal+
+    ' achievements · 🔥 '+profile.currentStreakDays+'-day streak</div>'+
+    '<div class="xpbar" role="progressbar" aria-valuenow="'+pct+
+    '" aria-valuemin="0" aria-valuemax="100"><div style="width:'+pct+
+    '%"></div></div>';
+  const byModule={};
+  for(const m of profile.missions)(byModule[m.moduleId]??=[]).push(m);
+  for(const c of courses.courses||[]){
+    html+='<h3>'+esc(c.chapter)+' — '+esc(c.title)+' ('+
+      c.missionsCompleted+'/'+c.missionsTotal+')</h3><p>'+esc(c.summary)+'</p>';
+    for(const lessonId of c.lessons)
+      html+='<button data-lesson="'+esc(lessonId)+
+        '" onclick="lessonView(this.dataset.lesson)">📖 '+
+        esc(lessonId)+'</button>';
+    for(const m of byModule[c.id]||[]){
+      html+='<div class="mission '+esc(m.status)+'"><b>'+esc(m.title)+
+        '</b> <span class="badge '+esc(m.status)+'">'+esc(m.status)+
+        '</span> <span class="badge">'+m.xp+' XP</span>'+
+        '<div>'+esc(m.story)+'</div><div class="meta">🎯 '+
+        esc(m.objective)+'</div>';
+      if(m.prerequisites.length)html+='<div class="meta">Requires: '+
+        m.prerequisites.map(esc).join(', ')+'</div>';
+      if(m.status==='available')
+        html+='<button data-mission="'+esc(m.id)+'" data-action="start" '+
+          'onclick="missionAction(this.dataset.mission,this.dataset.action)">▶ Start</button>'+
+          '<button data-mission="'+esc(m.id)+'" data-action="submit" '+
+          'onclick="missionAction(this.dataset.mission,this.dataset.action)">✨ Submit for verification</button>';
+      html+='</div>';
+    }
+  }
+  html+='<h3>🏅 Achievements</h3>';
+  for(const a of ach.achievements||[])
+    html+='<div class="mission '+(a.unlocked?'completed':'locked')+'"><b>'+
+      esc(a.title)+'</b> — '+esc(a.description)+
+      (a.unlocked?' <span class="badge completed">unlocked</span>':'')+'</div>';
+  document.getElementById('academy').innerHTML=html;
+}
+async function lessonView(id){
+  const h={headers:{Authorization:'Bearer '+apiKey}};
+  const l=await fetch('/api/v1/lessons/'+id,h).then(r=>r.json());
+  show(l);
+  document.getElementById('academy').innerHTML=
+    '<div class="explain"><b>📖 '+esc(l.title)+'</b><p>'+esc(l.concept)+
+    '</p><p><b>Observe:</b> '+esc(l.observeInPayFlow)+'</p><p><b>Experiment:</b> '+
+    esc(l.experiment)+'</p><p><b>Challenge:</b> '+esc(l.challenge)+
+    '</p><p>'+(l.keyTakeaways||[]).map(t=>'✦ '+esc(t)).join('<br>')+
+    '</p></div><button onclick="academyView()">← Back to campaign map</button>';
+}
+async function missionAction(id,action){
+  const d=await call('POST','/api/v1/missions/'+id+'/'+action,{});
+  if(d.completed){celebrate(d.rank&&lastLevel!==null&&d.rank.level>lastLevel);explain('✨ Mission verified by backend state: <b>'+
+    esc(id)+'</b> complete, +'+d.xpAwarded+' XP. Total '+d.totalXp+
+    ' XP — '+esc(d.rank?d.rank.title:'')+'.');
+  }else if(d.missing)explain('Not proved yet: '+esc(d.missing));
+  academyView();
+}
+async function leaderboardView(){
+  const h={headers:{Authorization:'Bearer '+apiKey}};
+  const d=await fetch('/api/v1/leaderboard',h).then(r=>r.json());
+  show(d);
+  let html='<h3>🏆 Leaderboard</h3><table><tr><th>#</th><th>Player</th>'+
+    '<th>XP</th><th>Level</th><th>Title</th><th>Missions</th></tr>';
+  for(const e of d.leaderboard||[])
+    html+='<tr><td>'+e.rank+'</td><td>'+esc(e.name)+'</td><td>'+e.totalXp+
+      '</td><td>'+e.level+'</td><td>'+esc(e.title)+'</td><td>'+
+      e.missionsCompleted+'</td></tr>';
+  document.getElementById('academy').innerHTML=html+'</table>';
+}
+async function architectureView(){
+  const h={headers:{Authorization:'Bearer '+apiKey}};
+  const d=await fetch('/api/v1/architecture',h).then(r=>r.json());
+  show(d);
+  if(!d.nodes)return;
+  const bad=['OUTAGE','OPEN','FAILING','UNBALANCED'];
+  const warn=['HALF_OPEN','LAGGING','PENDING','RUNNING','PAUSED'];
+  let html='<h3>🏗️ Architecture Studio — live runtime state</h3><div class="topo">';
+  d.nodes.forEach((n,i)=>{
+    const cls=bad.includes(n.status)?'bad':warn.includes(n.status)?'warnst':'good';
+    if(i)html+='<span class="arrow" aria-hidden="true">→</span>';
+    html+='<div class="node '+cls+'"><b>'+esc(n.label)+'</b>'+
+      '<span class="st">'+esc(n.status)+'</span><div class="meta">'+
+      esc(n.kind)+'</div></div>';
+  });
+  html+='</div><p>'+esc(d.scopeNote)+'</p>';
+  document.getElementById('topology').innerHTML=html;
+}
+
+// -- Live Observatory: poll real state, render concepts as motion --------
+let liveTimer=null, lastLevel=null, lastDuplicates=0;
+function breakerIcon(st){return st==='OPEN'?'⛔':st==='HALF_OPEN'?'🟡':'🟢';}
+async function liveTick(){
+  if(!apiKey)return;
+  const h={headers:{Authorization:'Bearer '+apiKey}};
+  try{
+    const [arch,payments,profile]=await Promise.all([
+      fetch('/api/v1/architecture',h).then(r=>r.json()),
+      fetch('/api/v1/payments',h).then(r=>r.json()),
+      fetch('/api/v1/users/me/progress',h).then(r=>r.json())]);
+    if(!arch.nodes)return;
+    const nodes={}; arch.nodes.forEach(n=>nodes[n.id]=n);
+    const list=payments.payments||[];
+    const latest=list[list.length-1];
+    const a=nodes['MOCK_PROVIDER_A'], b=nodes['MOCK_PROVIDER_B'];
+    const aDead=a&&(a.status==='OUTAGE'||a.status==='OPEN');
+    const rerouted=latest&&latest.fallbackUsed&&latest.status==='SUCCEEDED';
+    const consumers=arch.consumers.consumers||[];
+    const maxLag=Math.max(1,...consumers.map(c=>c.lag));
+    const processed=consumers.reduce((n,c)=>n+c.processed,0);
+    let html='<div class="scene">';
+    html+='<div class="lane"><b>🧑 Merchant</b><div class="flowline"></div>'+
+      (latest?'<span class="chip '+esc(latest.status)+'">'+esc(latest.status)+
+        ' · '+(latest.amount/100)+' '+esc(latest.currency)+'</span>'+
+        (latest.replayCount?'<div>↩ replayed '+latest.replayCount+
+          '× — still one payment</div>':'')+
+        (latest.status==='UNKNOWN'?'<div>🌫️ in limbo: provider may have '+
+          'taken the money — resolve, never retry</div>':'')
+        :'<div>No payments yet</div>')+'</div>';
+    html+='<div class="lane"><b>⚙️ Orchestration</b>'+
+      '<div class="flowline '+(aDead?'dead':'')+'"></div>'+
+      '<div>'+Object.entries(arch.paymentsByStatus||{})
+        .map(([k,v])=>esc(k)+': '+v).join(' · ')+'</div></div>';
+    for(const p of [a,b]){
+      if(!p)continue;
+      const dead=p.status==='OUTAGE'||p.status==='OPEN';
+      html+='<div class="lane"><b>'+esc(p.label)+'</b>'+
+        '<div class="breaker">'+breakerIcon(p.circuitBreaker.state)+'</div>'+
+        '<div>breaker '+esc(p.circuitBreaker.state)+' · failures '+
+        p.circuitBreaker.failureCount+'/'+p.circuitBreaker.failureThreshold+
+        '</div><div class="flowline '+(dead?'dead':rerouted&&p.id==='MOCK_PROVIDER_B'?'gold reroute':'')+
+        '"></div><div>'+(dead?'⛔ traffic reroutes away':
+          rerouted&&p.id==='MOCK_PROVIDER_B'?'✅ carrying rerouted traffic':
+          'carrying traffic')+'</div></div>';
+    }
+    html+='<div class="lane"><b>⚖️ Ledger</b><div class="flowline gold"></div>'+
+      '<div>'+esc(nodes['ledger'].status)+'</div>'+
+      (arch.trialBalance||[]).map(t=>'<div>'+esc(t.currency)+' debits '+
+        t.debitMinor+' = credits '+t.creditMinor+'</div>').join('')+'</div>';
+    html+='<div class="lane"><b>📬 Outbox → Consumers</b>'+
+      '<div class="flowline"></div><div>unpublished '+
+      arch.consumers.unpublishedOutbox+' · processed '+processed+'</div>';
+    for(const c of consumers){
+      html+='<div>'+esc(c.consumer)+' lag '+c.lag+
+        (c.deadLettered?' · <span style="color:var(--danger)">DLQ '+
+          c.deadLettered+'</span>':'')+'</div>'+
+        '<div class="lagbar"><div style="width:'+
+        Math.round(100*c.lag/maxLag)+'%"></div></div>';
+    }
+    html+='<div class="absorbed">👯 duplicates absorbed safely: effects '+
+      'stay exactly-once</div></div>';
+    const cache=nodes['cache'];
+    html+='<div class="lane"><b>🧊 Cache</b><div class="flowline '+
+      (cache.status==='OUTAGE'?'dead':'')+'"></div><div>'+esc(cache.status)+
+      (cache.status==='OUTAGE'?' — degraded to DB, payments continue':'')+
+      '</div><div>hits '+cache.stats.hits+' · misses '+cache.stats.misses+
+      '</div></div>';
+    html+='</div>';
+    document.getElementById('scene').innerHTML=html;
+    document.getElementById('liveInfo').textContent=
+      'live · '+new Date().toLocaleTimeString()+' · '+
+      (profile.rank?profile.rank.title+' · '+profile.totalXp+' XP':'');
+    if(profile.rank){
+      if(lastLevel!==null&&profile.rank.level>lastLevel)celebrate(true);
+      lastLevel=profile.rank.level;
+    }
+  }catch(e){/* transient poll failure: next tick retries */}
+}
+function celebrate(levelUp){
+  const host=document.getElementById('observatory');
+  if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const burst=document.createElement('div');burst.className='burst';
+  for(let i=0;i<26;i++){
+    const star=document.createElement('span');
+    star.textContent=['✨','⭐','🌟','💫'][i%4];
+    star.style.setProperty('--dx',(Math.random()*560-280)+'px');
+    star.style.setProperty('--dy',(Math.random()*-260-30)+'px');
+    burst.appendChild(star);
+  }
+  host.appendChild(burst);
+  if(levelUp)host.classList.add('levelup');
+  setTimeout(()=>{burst.remove();host.classList.remove('levelup');},1500);
+}
+function toggleLive(){
+  const btn=document.getElementById('liveBtn');
+  if(liveTimer){clearInterval(liveTimer);liveTimer=null;
+    btn.textContent='▶ Resume live view';}
+  else{liveTick();liveTimer=setInterval(liveTick,1500);
+    btn.textContent='⏸ Pause live view';}
+}
+liveTimer=setInterval(liveTick,1500);
 async function resetFaults(){ await call('POST','/api/v1/chaos/reset',{}); }
 async function refresh(){
   const [providers,payments,missions,ledgerBalance] = await Promise.all([

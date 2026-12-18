@@ -264,6 +264,43 @@ MIGRATIONS = [
     CREATE INDEX idx_experiment_faults_exp ON experiment_faults(experiment_id, run_number, seq);
     CREATE INDEX idx_experiment_payments_exp ON experiment_payments(experiment_id, run_number, seq_index);
     """),
+    (5, """
+    CREATE TABLE mission_starts (
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        mission_id TEXT NOT NULL,
+        started_at TEXT NOT NULL,
+        PRIMARY KEY (merchant_id, mission_id)
+    );
+    CREATE TABLE mission_submissions (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        mission_id TEXT NOT NULL,
+        proved INTEGER NOT NULL,
+        xp_awarded INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE achievement_awards (
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        achievement_id TEXT NOT NULL,
+        awarded_at TEXT NOT NULL,
+        PRIMARY KEY (merchant_id, achievement_id)
+    );
+    CREATE TABLE player_activity (
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        day TEXT NOT NULL,
+        PRIMARY KEY (merchant_id, day)
+    );
+    CREATE TABLE academy_evidence (
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        evidence_type TEXT NOT NULL,
+        ref_id TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (merchant_id, evidence_type, ref_id)
+    );
+    CREATE INDEX idx_submissions_merchant ON mission_submissions(merchant_id, seq);
+    CREATE INDEX idx_evidence_merchant ON academy_evidence(merchant_id, evidence_type);
+    """),
 ]
 
 SEED_PROVIDERS = [
@@ -599,3 +636,35 @@ class Store:
                 "INSERT OR IGNORE INTO mission_awards(merchant_id, mission_id, xp, "
                 "awarded_at) VALUES (?,?,?,?)",
                 (merchant_id, mission_id, xp, now_iso()))
+
+    # -- academy (Release 5) -------------------------------------------------
+    def record_evidence(self, merchant_id, evidence_type, ref_id):
+        """Persist proof of a backend-observed event (duplicate absorbed,
+        breaker recovered, payment during cache outage, DLQ landing).
+        Evidence survives experiment reset: XP is proved, not claimed, and
+        proof must not evaporate when generated state is cleaned up."""
+        if not merchant_id:
+            return
+        with self.lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO academy_evidence(merchant_id, "
+                "evidence_type, ref_id, created_at) VALUES (?,?,?,?)",
+                (merchant_id, evidence_type, str(ref_id), now_iso()))
+
+    @_locked
+    def evidence_types(self, merchant_id):
+        return {r[0] for r in self.conn.execute(
+            "SELECT DISTINCT evidence_type FROM academy_evidence "
+            "WHERE merchant_id=?", (merchant_id,))}
+
+    def record_activity(self, merchant_id, day):
+        with self.lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO player_activity(merchant_id, day) "
+                "VALUES (?,?)", (merchant_id, day))
+
+    @_locked
+    def activity_days(self, merchant_id):
+        return [r[0] for r in self.conn.execute(
+            "SELECT day FROM player_activity WHERE merchant_id=? ORDER BY day",
+            (merchant_id,))]

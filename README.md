@@ -15,7 +15,9 @@ To make it runnable anywhere with zero setup, it is implemented in
 double-entry ledger), **Release 2 + 3** (circuit breaker/retries +
 transactional outbox, simulated Kafka-style consumers/DLQ, TTL cache) and
 **Release 4** (Chaos Arena: persisted, deterministic, replayable
-experiments) are implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
+experiments) and **Release 5** (Academy campaign: 10-module curriculum,
+14 backend-verified missions, levels/achievements/leaderboard,
+Architecture Studio + Live Observatory) are implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
 roadmap mapping below for what comes next.
 
 Implemented and tested:
@@ -70,9 +72,22 @@ Implemented and tested:
   Death, 👯 Duplicate Storm, …) with "what just happened" explanations,
   under a Starry Night theme (generated starfield, gold swirls, glassy
   cards — inline only, no external assets)
+- **Academy campaign (Release 5):** a Starry Night voyage across the
+  PRD's 10 modules — lessons (concept → observe → experiment →
+  challenge), 14 incident-framed missions with prerequisites, XP/levels
+  (Stargazer → Distributed Systems Sage), 13 achievements, streaks and
+  a leaderboard. **XP is proved, never claimed:** submit evaluates
+  stored backend state only, client payloads are ignored, awards are
+  idempotent under concurrency, and the leaderboard exposes name/XP/
+  level only. Architecture Studio (`GET /api/v1/architecture`) renders
+  live runtime state, and the dashboard **Live Observatory** polls it
+  every 1.5s — watch traffic reroute when Provider A dies, UNKNOWN
+  payments hover in limbo, duplicates get absorbed, lag bars drain and
+  breakers trip/recover, with star-burst mission celebrations
+  (`prefers-reduced-motion` respected). See
+  [ADR 0005](docs/adr/0005-academy-campaign-and-xp-integrity.md)
 
-Not implemented (later PRD phases): Academy campaign/levels (Release 5),
-reconciliation imports, real Kafka/Redis clusters, React frontend, AI
+Not implemented (later PRD phases): reconciliation imports, real Kafka/Redis clusters, React frontend, AI
 Copilot, auth beyond API keys, webhooks, refunds, payouts/settlement
 batches. Nothing here fakes those — simulated pieces are labelled as
 simulations.
@@ -188,6 +203,29 @@ Only one experiment runs at a time (providers are global — see
 is synchronous in bounded batches for determinism; `trafficPerMinute`
 is validated as the target rate, not wall-clock pacing.
 
+```bash
+# 10. Academy: campaign map, start a mission, do the real thing, submit.
+#     The backend verifies its own records — your payload cannot claim XP.
+curl -s localhost:8000/api/v1/courses -H "Authorization: Bearer <api_key>"
+curl -s -X POST localhost:8000/api/v1/missions/first-light-payment/start \
+  -H "Authorization: Bearer <api_key>" -d '{}'
+curl -s -X POST localhost:8000/api/v1/missions/first-light-payment/submit \
+  -H "Authorization: Bearer <api_key>" -d '{}'
+# -> {"completed":true,"xpAwarded":50,"totalXp":50,"rank":{...},...}
+curl -s localhost:8000/api/v1/users/me/progress -H "Authorization: Bearer <api_key>"
+curl -s localhost:8000/api/v1/leaderboard -H "Authorization: Bearer <api_key>"
+curl -s localhost:8000/api/v1/architecture -H "Authorization: Bearer <api_key>"
+```
+
+Academy endpoints: `GET /api/v1/courses`, `GET /api/v1/courses/{id}`,
+`GET /api/v1/lessons/{id}`, `GET /api/v1/missions` (per-merchant
+locked/available/completed), `POST /api/v1/missions/{id}/start|submit`
+(locked/unstarted → `409`; unproved submit explains what is missing),
+`GET /api/v1/users/me/progress|achievements|xp`,
+`GET /api/v1/leaderboard?limit=` (1–100), `GET /api/v1/architecture`.
+The legacy `GET|POST /api/v1/missions/progress` keeps its Phase 1
+behaviour (auto-awards the original three missions when proved).
+
 Other endpoints: `GET /health`, `GET /api/v1/payments/{id}`,
 `GET /api/v1/payments/{id}/attempts`, `GET /api/v1/payments/{id}/history`,
 `PATCH /api/v1/providers/{code}` (`enabled`, `behaviour` incl.
@@ -229,7 +267,8 @@ app/
   chaos.py       Simulation: outage/latency fault injection
   experiments.py Chaos Arena: persisted experiments, seeded traffic,
                  fault schedule, metrics, deterministic replay
-  academy.py     Learning: missions + XP verified against backend state
+  content.py     Academy catalog: 10 modules, lessons, missions, achievements
+  academy.py     Learning: campaign, proved XP, levels, leaderboard, topology
   ledger.py      Ledger: double-entry settlement, balances, trial balance
   http_server.py HTTP routing, JSON errors, correlation IDs
   dashboard.py   Single-page UI (inline CSS/JS, no external assets)
@@ -245,6 +284,10 @@ tests/test_phase4.py Release 4 suite (experiment lifecycle/isolation/bounds,
                      determinism + replay equivalence, fault cleanup incl.
                      after mid-traffic exception, concurrency, persistence,
                      adversarial edge cases + earlier-phase regressions)
+tests/test_phase5.py Release 5 suite (catalog integrity, mission flow/locking,
+                     XP-claim rejection, concurrent submits, merchant
+                     isolation, missions end-to-end, leaderboard privacy,
+                     architecture state, restart durability)
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -255,12 +298,12 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 |---|---|
 | Phase 1 — Payment Foundation (merchants, payments, providers, idempotency, UNKNOWN) | ✅ Implemented (Python slice) |
 | Chaos Arena (experiments, fault injection, replay, metrics) | ✅ Implemented (ADR 0004); dashboard incident scenarios + Starry Night theme |
-| Academy (missions, XP) | 🟡 First 3 missions, state-verified XP |
+| Academy (missions, XP) | ✅ 10-module campaign, 14 proved missions, levels, achievements, leaderboard (ADR 0005) |
 | Persistence | 🟡 SQLite now (migrations, WAL, unique idempotency constraint); PostgreSQL/Flyway is the PRD target |
 | Reliability (breaker, retries) + event-driven (outbox, consumers, DLQ, cache) | ✅ Semantics real, Kafka/Redis transport simulated (ADR 0003) |
 | Ledger (double-entry) | ✅ Settlement posting, derived balances, trial balance |
 | Reconciliation imports | ⬜ Later phase per PRD |
-| React + TypeScript frontend, Architecture Studio | ⬜ Dashboard is the placeholder |
+| React + TypeScript frontend, Architecture Studio | 🟡 Architecture Studio + Live Observatory in the inline dashboard; React is the PRD target |
 | Java 21 + Spring Boot modular monolith | ⬜ Target stack; module boundaries here mirror it |
 | AI Copilot (Python + FastAPI) | ⬜ Not started |
 | Observability (OpenTelemetry/Grafana), Docker/Azure, GitHub Actions | ⬜ Correlation IDs are the seed |
@@ -280,6 +323,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Experiments share the global provider/consumer/cache runtime while
   running (one at a time, snapshot/restore on cleanup); replay reproduces
   generation, not manual interventions or wall-clock fault expiry.
+- Academy proof is state-based, so a few missions must be submitted
+  while their proof exists (e.g. traffic-spike payments before an
+  experiment reset deletes them); awarded XP and recorded evidence
+  themselves survive resets/restarts deliberately.
 - Mock providers only; no real money, no PCI scope, do not use in production.
 - API keys are bearer secrets over plain HTTP locally; use TLS anywhere else.
 
