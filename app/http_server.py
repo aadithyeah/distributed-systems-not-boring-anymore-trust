@@ -4,7 +4,8 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import academy, chaos, events, experiments, ledger
+from . import (academy, chaos, events, experiments, ledger,
+               mentor, reconciliation)
 from .dashboard import HTML
 from .errors import ApiError
 from .merchant import authenticate, register_merchant
@@ -247,6 +248,70 @@ def make_handler(store):
                 if method == "POST" and sub == "traffic":
                     return self._send(200, experiments.generate_traffic(
                         store, merchant, experiment_id, self._body()))
+
+            if method == "GET" and path == "/api/v1/reconciliation/provider-report":
+                raw = query.get("discrepancies", [""])[0]
+                injections = [d for d in raw.split(",") if d]
+                return self._send(200, reconciliation.provider_report(
+                    store, merchant,
+                    query.get("provider", ["MOCK_PROVIDER_A"])[0],
+                    injections))
+            if method == "POST" and path == "/api/v1/reconciliation/imports":
+                imported, replayed = reconciliation.import_report(
+                    store, merchant, self._body())
+                return self._send(200 if replayed else 201, imported)
+            if method == "GET" and path == "/api/v1/reconciliation/imports":
+                items = reconciliation.list_imports(store, merchant)
+                return self._send(200, {"imports": items,
+                                        "count": len(items)})
+            if method == "POST" and path == "/api/v1/reconciliation/runs":
+                run, replayed = reconciliation.create_run(
+                    store, merchant, self._body())
+                return self._send(200 if replayed else 201, run)
+            if method == "GET" and path == "/api/v1/reconciliation/runs":
+                items = reconciliation.list_runs(store, merchant)
+                return self._send(200, {"runs": items, "count": len(items)})
+            match = re.fullmatch(
+                r"/api/v1/reconciliation/runs/([^/]+)"
+                r"(?:/(discrepancies|apply-resolutions))?", path)
+            if match:
+                run_id, sub = match.groups()
+                if method == "GET" and sub is None:
+                    return self._send(200, reconciliation.get_run(
+                        store, merchant, run_id))
+                if method == "GET" and sub == "discrepancies":
+                    items = reconciliation.list_discrepancies(
+                        store, merchant, run_id)
+                    return self._send(200, {"discrepancies": items,
+                                            "count": len(items)})
+                if method == "POST" and sub == "apply-resolutions":
+                    self._body()
+                    return self._send(200, reconciliation.apply_resolutions(
+                        store, merchant, run_id))
+
+            if method == "POST" and path == "/api/v1/settlements":
+                settlement, replayed = reconciliation.create_settlement(
+                    store, merchant, self._body(),
+                    self.headers.get("Idempotency-Key"))
+                extra = {"Idempotent-Replay": "true"} if replayed else {}
+                return self._send(200 if replayed else 201, settlement,
+                                  extra=extra)
+            if method == "GET" and path == "/api/v1/settlements":
+                items = reconciliation.list_settlements(store, merchant)
+                return self._send(200, {"settlements": items,
+                                        "count": len(items)})
+
+            match = re.fullmatch(
+                r"/api/v1/copilot/(explain|hint|analyze-incident|"
+                r"evaluate-design|ask)", path)
+            if method == "POST" and match:
+                handler = {"explain": mentor.explain,
+                           "hint": mentor.hint,
+                           "analyze-incident": mentor.analyze_incident,
+                           "evaluate-design": mentor.evaluate_design,
+                           "ask": mentor.ask}[match.group(1)]
+                return self._send(200, handler(store, merchant,
+                                               self._body()))
 
             raise ApiError(404, "NOT_FOUND", f"No route for {method} {path}")
 

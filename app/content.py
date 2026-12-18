@@ -405,6 +405,34 @@ MISSIONS = [
      "prerequisites": ["ledger-balanced-settlement"], "xp": 150,
      "hint": "Fewer than two settled currencies are stored yet. Succeed "
              "payments in e.g. INR and USD."},
+    {"id": "reconciliation-detective", "moduleId": "transactions",
+     "title": "🔎 Truth-Seeker of the Night Ledger",
+     "concept": "Reconciliation",
+     "story": "Two ledgers, two truths. The provider swears one thing, "
+              "your database another. Find where they disagree — "
+              "especially the payment lost in UNKNOWN.",
+     "objective": "Run reconciliation against a provider report and "
+                  "surface at least one discrepancy.",
+     "description": "Import a provider settlement report (inject a "
+                    "discrepancy if your system is too clean) and run "
+                    "reconciliation to surface a mismatch.",
+     "prerequisites": ["ledger-balanced-settlement"], "xp": 150,
+     "hint": "No reconciliation discrepancy is recorded yet. Generate "
+             "a provider report with a discrepancy injected, import it, "
+             "and run reconciliation."},
+    {"id": "first-payout", "moduleId": "transactions",
+     "title": "🌙 First Payout Under the Stars",
+     "concept": "Settlement",
+     "story": "Settled stars must eventually come home. Pay out part "
+              "of your merchant payable — exactly once, never below "
+              "zero, trial balance intact.",
+     "objective": "Create a settlement paying out part of your "
+                  "payable balance.",
+     "description": "Settle part of the merchant payable balance via "
+                    "POST /settlements with an idempotency key.",
+     "prerequisites": ["reconciliation-detective"], "xp": 150,
+     "hint": "No settlement is recorded yet. Check /ledger/balance, "
+             "then settle an amount within your payable."},
 ]
 
 # -- achievements ---------------------------------------------------------------
@@ -435,6 +463,10 @@ ACHIEVEMENTS = [
      "description": "Reached 500 XP in the Academy campaign."},
     {"id": "constellation-complete", "title": "✨ Constellation Complete",
      "description": "Every Academy mission completed. The sky is yours."},
+    {"id": "truth-seeker", "title": "🔎 Truth-Seeker",
+     "description": "Reconciliation surfaced a provider/internal mismatch."},
+    {"id": "first-payout", "title": "🌙 First Payout",
+     "description": "Merchant payable paid out via settlement, exactly once."},
 ]
 
 

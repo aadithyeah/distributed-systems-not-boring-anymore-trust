@@ -14,10 +14,12 @@ monolith), mirroring the future Spring modules.
 | Provider Integration | `app/provider.py` | Adapter contract (`charge()`), mock providers, health, priority routing | Payment transitions |
 | Simulation Engine | `app/chaos.py`, `app/experiments.py` | Fault injection, experiment lifecycle, seeded traffic, fault schedule, metrics, deterministic replay, snapshot/restore isolation | Payment state — faults only change provider/consumer/cache runtime behaviour |
 | Game / Learning Engine | `app/content.py`, `app/academy.py` | Curriculum/mission/achievement catalog, campaign flow, XP/levels/leaderboard verified against stored state, Architecture Studio runtime view | Client-reported completion — payloads cannot award XP |
-| Ledger & Financial Accounting | `app/ledger.py` | Double-entry settlement, derived balances, trial balance | Payment state, payouts/refunds (later) |
+| Ledger & Financial Accounting | `app/ledger.py` | Double-entry payment settlement + merchant payout posting, derived balances, trial balance | Payment state, refunds/fees/FX (later) |
+| Reconciliation & Settlement | `app/reconciliation.py` | Provider report import/matching, discrepancy records, proposed UNKNOWN resolutions, exactly-once payout | Auto-resolving UNKNOWN — proposals apply only explicitly |
+| AI Copilot (rule-based mentor) | `app/mentor.py` | Concept explanations, Socratic/direct hints, incident analysis from stored state, design review | Modifying payments/ledger/XP, inventing facts, revealing secrets |
 | Event Processing / Notifications | `app/events.py` | Transactional outbox, topics, consumer groups, lag, retry/DLQ, workers | Payment decisions — consumers only react to committed events |
 | (cache) | `app/cache.py` | TTL cache for provider config + merchant lookup, stats | Being a dependency: outage degrades to DB |
-| (later) Reconciliation, AI Copilot | — | Not in this slice | — |
+| (later) LLM AI Copilot, bank rails | — | PRD target (FastAPI + model) | — |
 
 Supporting modules: `app/store.py` (SQLite persistence: migrations,
 foreign keys, WAL, unique constraints), `app/http_server.py`
@@ -77,7 +79,27 @@ foreign keys, WAL, unique constraints), `app/http_server.py`
     payloads are ignored; awards are PK-idempotent under concurrency;
     prerequisites gate start/submit; the leaderboard exposes name/XP/
     level only. XP/evidence survive experiment reset and restart.
-12. **Durability.** Merchants, payments, attempts, history, provider config,
+12. **Reconciliation proposes, humans dispose (Release 6).** Provider
+    reports are matched against internal payments/ledger; every
+    disagreement is a persisted discrepancy. UNKNOWN payments get a
+    proposed resolution from provider evidence, applied explicitly
+    through the normal resolve path exactly once (ledger in the same
+    transaction). Re-import (report hash) and re-run (state
+    fingerprint) are idempotent; other merchants' payments are
+    `missing_internally`, never leaked.
+13. **Settlement never overdraws.** Payout checks the derived payable
+    balance and posts DEBIT `merchant_payable` / CREDIT
+    `settlement_clearing` in one transaction under the store lock,
+    exactly once per idempotency key (`UNIQUE(merchant_id,
+    idempotency_key)`, `UNIQUE(settlement_id)` on the ledger txn).
+    Concurrent settlements serialise; total paid out never exceeds
+    the payable.
+14. **The mentor cannot lie or act.** Rule-based, fixed knowledge
+    base, unknown topics refused honestly, every system fact read
+    from stored state at answer time, prompt-injection refused, and
+    its only write is hint-level bookkeeping. Financial state is
+    read-only to it (ADR 0006).
+15. **Durability.** Merchants, payments, attempts, history, provider config,
    chaos faults, mission awards and ledger entries survive a restart
    (SQLite file, WAL). Providers are seeded with `INSERT OR IGNORE` so
    user-modified config is never reset. Experiments, their faults,
@@ -96,6 +118,12 @@ Dashboard / curl
       → SUCCEEDED also posts ledger settlement in the same DB transaction
       → TIMEOUT becomes UNKNOWN (no fallback attempt, no ledger posting)
       → every transition writes an outbox event in the same transaction
+  → reconciliation.import_report / create_run (match provider truth vs
+      internal state; UNKNOWN -> proposed resolution)
+    → apply_resolutions (explicit, exactly once, via payment resolve)
+  → reconciliation.create_settlement (balance check + ledger payout,
+      one transaction, idempotency-keyed)
+  → mentor.* (read-only state snapshot + fixed knowledge base)
   → events.dispatch (API call or background worker)
       → publishes to payment-events / ledger-events topics
       → notification-worker + analytics-worker consume independently
@@ -112,7 +140,12 @@ Release 5 inherits these tokens for the Academy campaign map, XP bar,
 achievement cards, Architecture Studio topology and the Live
 Observatory — a 1.5s-polling animated scene (flow lines, rerouting,
 UNKNOWN limbo chip, lag bars, breaker icons, star-burst celebrations)
-driven by real `/architecture` + payments + profile state.
+driven by real `/architecture` + payments + profile state. Release 6
+adds Reconciliation/Settlement and Night Mentor sections, and the
+starfield is a living sky: stars twinkle and drift in parallax layers
+with an occasional shooting star (requestAnimationFrame, star count
+and devicePixelRatio capped, pauses when the tab is hidden;
+`prefers-reduced-motion` renders a static sky with no loop).
 
 ## Evolution path (per PRD)
 

@@ -87,6 +87,12 @@ def _facts(store, merchant_id):
             (merchant_id,)).fetchone()[0] > 0,
         "consumers": events_ctx.consumers_status(store, merchant),
         "dlqCount": len(events_ctx.list_dlq(store, merchant)),
+        "reconDiscrepancies": store.conn.execute(
+            "SELECT COUNT(*) FROM recon_discrepancies WHERE merchant_id=?",
+            (merchant_id,)).fetchone()[0],
+        "settlements": store.conn.execute(
+            "SELECT COUNT(*) FROM settlements WHERE merchant_id=?",
+            (merchant_id,)).fetchone()[0],
     }
 
 
@@ -121,6 +127,11 @@ def _conditions(facts):
         "multi-currency-settlement": len(
             [b for b in facts["balances"] if b["payableMinor"] > 0]) >= 2
             and trial_balanced,
+        "reconciliation-detective":
+            facts.get("reconDiscrepancies", 0) > 0
+            or "reconciliation_discrepancy" in evidence,
+        "first-payout": facts.get("settlements", 0) > 0
+                        or "settlement_created" in evidence,
     }
 
 
@@ -141,6 +152,8 @@ def _achievement_conditions(facts, conditions, total_xp, awarded_missions):
         "storm-rider": conditions["concurrent-duplicate-storm"],
         "nebula-navigator": total_xp >= 500,
         "constellation-complete": len(awarded_missions) >= len(MISSIONS),
+        "truth-seeker": conditions["reconciliation-detective"],
+        "first-payout": conditions["first-payout"],
     }
 
 

@@ -301,6 +301,99 @@ MIGRATIONS = [
     CREATE INDEX idx_submissions_merchant ON mission_submissions(merchant_id, seq);
     CREATE INDEX idx_evidence_merchant ON academy_evidence(merchant_id, evidence_type);
     """),
+    (6, """
+    CREATE TABLE recon_imports (
+        id TEXT PRIMARY KEY,
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        provider_code TEXT NOT NULL,
+        report_hash TEXT NOT NULL,
+        row_count INTEGER NOT NULL,
+        source TEXT NOT NULL DEFAULT 'upload',
+        created_at TEXT NOT NULL,
+        UNIQUE (merchant_id, report_hash)
+    );
+    CREATE TABLE recon_import_rows (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        import_id TEXT NOT NULL REFERENCES recon_imports(id),
+        provider_reference TEXT,
+        payment_id TEXT,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        currency TEXT NOT NULL,
+        status TEXT NOT NULL
+    );
+    CREATE TABLE recon_runs (
+        id TEXT PRIMARY KEY,
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        import_id TEXT NOT NULL REFERENCES recon_imports(id),
+        provider_code TEXT NOT NULL,
+        run_fingerprint TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'COMPLETED',
+        summary_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL,
+        applied_at TEXT,
+        UNIQUE (merchant_id, run_fingerprint)
+    );
+    CREATE TABLE recon_discrepancies (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        id TEXT NOT NULL UNIQUE,
+        run_id TEXT NOT NULL REFERENCES recon_runs(id),
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        payment_id TEXT REFERENCES payments(id) ON DELETE SET NULL,
+        provider_reference TEXT,
+        discrepancy_type TEXT NOT NULL,
+        provider_amount_minor INTEGER,
+        internal_amount_minor INTEGER,
+        provider_currency TEXT,
+        internal_currency TEXT,
+        provider_status TEXT,
+        internal_status TEXT,
+        proposed_resolution TEXT,
+        resolved_at TEXT,
+        created_at TEXT NOT NULL
+    );
+    CREATE TABLE settlements (
+        id TEXT PRIMARY KEY,
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        currency TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        idempotency_key TEXT NOT NULL,
+        payload_fingerprint TEXT NOT NULL,
+        ledger_transaction_id TEXT,
+        created_at TEXT NOT NULL,
+        UNIQUE (merchant_id, idempotency_key)
+    );
+    CREATE TABLE mentor_hint_levels (
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        mission_id TEXT NOT NULL,
+        level INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (merchant_id, mission_id)
+    );
+    CREATE TABLE ledger_transactions_v6 (
+        id TEXT PRIMARY KEY,
+        payment_id TEXT REFERENCES payments(id),
+        merchant_id TEXT NOT NULL REFERENCES merchants(id),
+        transaction_type TEXT NOT NULL,
+        currency TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+        created_at TEXT NOT NULL,
+        settlement_id TEXT UNIQUE,
+        UNIQUE (payment_id, transaction_type)
+    );
+    INSERT INTO ledger_transactions_v6(id, payment_id, merchant_id,
+        transaction_type, currency, amount_minor, created_at, settlement_id)
+        SELECT id, payment_id, merchant_id, transaction_type, currency,
+        amount_minor, created_at, NULL FROM ledger_transactions;
+    DROP TABLE ledger_transactions;
+    ALTER TABLE ledger_transactions_v6 RENAME TO ledger_transactions;
+    CREATE INDEX idx_ledger_txn_merchant ON ledger_transactions(merchant_id, created_at);
+    CREATE INDEX idx_recon_imports_merchant ON recon_imports(merchant_id, created_at);
+    CREATE INDEX idx_recon_rows_import ON recon_import_rows(import_id, seq);
+    CREATE INDEX idx_recon_runs_merchant ON recon_runs(merchant_id, created_at);
+    CREATE INDEX idx_recon_disc_run ON recon_discrepancies(run_id, seq);
+    CREATE INDEX idx_settlements_merchant ON settlements(merchant_id, created_at);
+    """),
 ]
 
 SEED_PROVIDERS = [
@@ -392,15 +485,30 @@ class Store:
         for version, sql in MIGRATIONS:
             if version in applied:
                 continue
-            with self.transaction():
-                # executescript() would implicitly commit; run statements
-                # individually so the migration stays atomic.
-                for statement in sql.split(";"):
-                    if statement.strip():
-                        self.conn.execute(statement)
-                self.conn.execute(
-                    "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
-                    (version, now_iso()))
+            # Migration 6 rebuilds ledger_transactions (nullable
+            # payment_id for settlements); FK enforcement must be off
+            # while the parent table is swapped, then verified after.
+            self.conn.execute("PRAGMA foreign_keys = OFF")
+            try:
+                self._apply_migration(version, sql)
+            finally:
+                self.conn.execute("PRAGMA foreign_keys = ON")
+            violations = self.conn.execute(
+                "PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError(
+                    f"migration {version} left FK violations: {violations}")
+
+    def _apply_migration(self, version, sql):
+        with self.transaction():
+            # executescript() would implicitly commit; run statements
+            # individually so the migration stays atomic.
+            for statement in sql.split(";"):
+                if statement.strip():
+                    self.conn.execute(statement)
+            self.conn.execute(
+                "INSERT INTO schema_migrations(version, applied_at) VALUES (?, ?)",
+                (version, now_iso()))
 
     def _seed_providers(self):
         # INSERT OR IGNORE: seed once, never reset user-modified config.

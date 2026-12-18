@@ -15,9 +15,11 @@ To make it runnable anywhere with zero setup, it is implemented in
 double-entry ledger), **Release 2 + 3** (circuit breaker/retries +
 transactional outbox, simulated Kafka-style consumers/DLQ, TTL cache) and
 **Release 4** (Chaos Arena: persisted, deterministic, replayable
-experiments) and **Release 5** (Academy campaign: 10-module curriculum,
-14 backend-verified missions, levels/achievements/leaderboard,
-Architecture Studio + Live Observatory) are implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
+experiments), **Release 5** (Academy campaign: 10-module curriculum,
+16 backend-verified missions, levels/achievements/leaderboard,
+Architecture Studio + Live Observatory) and **Release 6**
+(reconciliation + settlement + rule-based Night Mentor, no AI API key)
+are implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
 roadmap mapping below for what comes next.
 
 Implemented and tested:
@@ -86,10 +88,38 @@ Implemented and tested:
   breakers trip/recover, with star-burst mission celebrations
   (`prefers-reduced-motion` respected). See
   [ADR 0005](docs/adr/0005-academy-campaign-and-xp-integrity.md)
+- **Reconciliation + settlement (Release 6):** import a provider
+  settlement report (or generate the mock provider's, with injectable
+  discrepancies: missing row, amount/status mismatch, duplicate,
+  unknown reference) and match it row-by-row against internal payments
+  and the ledger — matched / duplicate / missing_internally /
+  missing_at_provider / amount, currency, status and provider
+  mismatches, ledger gaps. `UNKNOWN` payments get a *proposed*
+  resolution from provider evidence, applied explicitly exactly once
+  through the normal resolve path (ledger posts in the same
+  transaction); nothing is auto-resolved. Re-imports (report hash) and
+  re-runs (state fingerprint) are idempotent. **Settlement** pays out
+  the merchant payable (partial allowed) exactly once per idempotency
+  key, never below zero, as a balanced ledger transaction
+  (debit `merchant_payable`, credit `settlement_clearing`)
+- **Night Mentor (Release 6):** a rule-based copilot substitute — no
+  LLM, no API key. `POST /api/v1/copilot/explain|ask|hint|
+  analyze-incident|evaluate-design`: fixed knowledge base, honest
+  "I don't know" for unknown topics, incident findings quoted from
+  your actual stored state (UNKNOWN count, breaker, lag/DLQ, trial
+  balance, discrepancies), escalating Socratic/direct mission hints.
+  It never modifies payments/ledger/XP and refuses prompt-injection
+  requests (reveal keys, award XP, delete data). See
+  [ADR 0006](docs/adr/0006-reconciliation-settlement-and-rule-based-mentor.md)
+- **Living Starry Night sky:** the dashboard starfield twinkles and
+  drifts in parallax layers with an occasional shooting star
+  (requestAnimationFrame, star/DPR caps, pauses when the tab is
+  hidden; `prefers-reduced-motion` gets a static sky)
 
-Not implemented (later PRD phases): reconciliation imports, real Kafka/Redis clusters, React frontend, AI
-Copilot, auth beyond API keys, webhooks, refunds, payouts/settlement
-batches. Nothing here fakes those — simulated pieces are labelled as
+Not implemented (later PRD phases): real Kafka/Redis clusters, React
+frontend, LLM AI Copilot (the rule-based mentor is the honest stand-in),
+auth beyond API keys, webhooks, refunds, settlement *batches*/bank
+rails. Nothing here fakes those — simulated pieces are labelled as
 simulations.
 
 ## Quickstart
@@ -240,12 +270,47 @@ Other endpoints: `GET /health`, `GET /api/v1/payments/{id}`,
 where payment data is exposed). Optional background dispatcher:
 `PAYFLOW_EVENT_WORKER=1 python3 -m app`.
 
+Reconciliation, settlement and mentor:
+
+```bash
+# Generate the mock provider's report (optionally corrupted), import, run
+curl -s "localhost:8000/api/v1/reconciliation/provider-report?provider=MOCK_PROVIDER_A&discrepancies=amount_mismatch" \
+  -H "Authorization: Bearer <redacted>"
+curl -s -X POST localhost:8000/api/v1/reconciliation/imports \
+  -H "Authorization: Bearer <redacted>" -H 'Content-Type: application/json' \
+  -d '{"provider":"MOCK_PROVIDER_A","source":"generated","rows":[...]}'
+curl -s -X POST localhost:8000/api/v1/reconciliation/runs \
+  -H "Authorization: Bearer <redacted>" -H 'Content-Type: application/json' \
+  -d '{"importId":"<import-id>"}'
+# Apply proposed UNKNOWN resolutions (exactly once; safe to repeat)
+curl -s -X POST localhost:8000/api/v1/reconciliation/runs/<run-id>/apply-resolutions \
+  -H "Authorization: Bearer <redacted>" -d '{}'
+# Pay out part of the payable balance (idempotent, never overdraws)
+curl -s -X POST localhost:8000/api/v1/settlements \
+  -H "Authorization: Bearer <redacted>" -H 'Idempotency-Key: payout-1' \
+  -H 'Content-Type: application/json' \
+  -d '{"amountMinor":2000,"currency":"INR"}'
+# Ask the Night Mentor (rule-based; facts from your stored state)
+curl -s -X POST localhost:8000/api/v1/copilot/analyze-incident \
+  -H "Authorization: Bearer <redacted>" -d '{}'
+curl -s -X POST localhost:8000/api/v1/copilot/ask \
+  -H "Authorization: Bearer <redacted>" -H 'Content-Type: application/json' \
+  -d '{"question":"why is UNKNOWN not FAILED?"}'
+```
+
+Also: `GET /api/v1/reconciliation/imports|runs`,
+`GET /api/v1/reconciliation/runs/{id}` (+`/discrepancies`),
+`GET /api/v1/settlements`,
+`POST /api/v1/copilot/explain|hint|evaluate-design`
+(all merchant-scoped; other merchants' payments never leak).
+
 ## Ledger model
 
 | Event | Debit | Credit |
 |---|---|---|
 | Payment `SUCCEEDED` (incl. resolved from `UNKNOWN`) | `provider_clearing:{provider_code}` | `merchant_payable:{merchant_id}` |
 | Payment `FAILED` / `UNKNOWN` | — nothing posts — | |
+| Merchant settlement (payout) | `merchant_payable:{merchant_id}` | `settlement_clearing:{merchant_id}` |
 
 Amounts are minor units in the payment's currency. Posting is idempotent
 per payment (`UNIQUE(payment_id, transaction_type)`), unbalanced postings
@@ -270,6 +335,9 @@ app/
   content.py     Academy catalog: 10 modules, lessons, missions, achievements
   academy.py     Learning: campaign, proved XP, levels, leaderboard, topology
   ledger.py      Ledger: double-entry settlement, balances, trial balance
+  reconciliation.py Reconciliation + settlement: report import/matching,
+                 proposed UNKNOWN resolutions, exactly-once payout
+  mentor.py      Night Mentor: rule-based copilot, state-grounded facts
   http_server.py HTTP routing, JSON errors, correlation IDs
   dashboard.py   Single-page UI (inline CSS/JS, no external assets)
   store.py       SQLite persistence: migrations, unique idempotency constraint
@@ -288,6 +356,11 @@ tests/test_phase5.py Release 5 suite (catalog integrity, mission flow/locking,
                      XP-claim rejection, concurrent submits, merchant
                      isolation, missions end-to-end, leaderboard privacy,
                      architecture state, restart durability)
+tests/test_phase6.py Release 6 suite (reconciliation matching/discrepancies,
+                     UNKNOWN proposed+applied exactly once, concurrent
+                     runs/applies/settlements, settlement overdraw guard,
+                     mentor state-grounding/injection refusal/hint
+                     escalation, dashboard living-sky markers)
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -298,14 +371,14 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 |---|---|
 | Phase 1 — Payment Foundation (merchants, payments, providers, idempotency, UNKNOWN) | ✅ Implemented (Python slice) |
 | Chaos Arena (experiments, fault injection, replay, metrics) | ✅ Implemented (ADR 0004); dashboard incident scenarios + Starry Night theme |
-| Academy (missions, XP) | ✅ 10-module campaign, 14 proved missions, levels, achievements, leaderboard (ADR 0005) |
+| Academy (missions, XP) | ✅ 10-module campaign, 16 proved missions, levels, achievements, leaderboard (ADR 0005) |
 | Persistence | 🟡 SQLite now (migrations, WAL, unique idempotency constraint); PostgreSQL/Flyway is the PRD target |
 | Reliability (breaker, retries) + event-driven (outbox, consumers, DLQ, cache) | ✅ Semantics real, Kafka/Redis transport simulated (ADR 0003) |
 | Ledger (double-entry) | ✅ Settlement posting, derived balances, trial balance |
-| Reconciliation imports | ⬜ Later phase per PRD |
+| Reconciliation + settlement | ✅ Report import/matching, proposed UNKNOWN resolutions, exactly-once payout (ADR 0006) |
 | React + TypeScript frontend, Architecture Studio | 🟡 Architecture Studio + Live Observatory in the inline dashboard; React is the PRD target |
 | Java 21 + Spring Boot modular monolith | ⬜ Target stack; module boundaries here mirror it |
-| AI Copilot (Python + FastAPI) | ⬜ Not started |
+| AI Copilot (Python + FastAPI) | 🟡 Rule-based Night Mentor now (no API key, state-grounded); LLM copilot is the PRD target (ADR 0006) |
 | Observability (OpenTelemetry/Grafana), Docker/Azure, GitHub Actions | ⬜ Correlation IDs are the seed |
 
 ## Limitations
@@ -315,7 +388,11 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Payment creation still holds one in-process lock across the mock provider
   call, so payments serialise within a process. The DB unique constraints
   (idempotency, one ledger posting per payment) are the real invariants.
-- Ledger covers settlement only: no payouts, refunds, fees, or FX.
+- Ledger covers payment settlement + merchant payout: no refunds, fees,
+  FX, or bank-rail settlement batches. Experiment reset deleting
+  settled experiment payments can make a payable balance reflect the
+  payout without its original postings — reset is a lab cleanup tool,
+  not an accounting operation.
 - Messaging is simulated in-process/SQLite: no partitioning, replication,
   rebalancing or cross-process consumers. The outbox, dedupe, lag and DLQ
   semantics are the real patterns; the transport is not Kafka. Same for
@@ -323,6 +400,9 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Experiments share the global provider/consumer/cache runtime while
   running (one at a time, snapshot/restore on cleanup); replay reproduces
   generation, not manual interventions or wall-clock fault expiry.
+- The mentor is deterministic rules over a fixed knowledge base: it
+  cannot answer outside its topics (and says so), and its incident
+  analysis is only as deep as the stored signals it reads.
 - Academy proof is state-based, so a few missions must be submitted
   while their proof exists (e.g. traffic-spike payments before an
   experiment reset deletes them); awarded XP and recorded evidence

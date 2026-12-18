@@ -6,7 +6,10 @@ accents, a generated starfield (inline canvas, no images/fonts), glassy
 cards and smooth status animation. Design tokens live in :root so the
 Release 5 Academy/campaign UI inherits the same palette. Accessibility:
 high-contrast text on dark glass, visible focus rings, responsive layout,
-and prefers-reduced-motion disables animation and the twinkling starfield.
+and prefers-reduced-motion disables animation and leaves a static sky.
+Release 6 adds Reconciliation/Settlement + Night Mentor sections;
+the starfield twinkles, drifts in parallax layers and occasionally
+shoots a star (rAF, DPR/star caps, pauses when the tab is hidden).
 """
 
 HTML = """<!doctype html>
@@ -158,7 +161,7 @@ HTML = """<!doctype html>
 </style></head><body>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <h1>🌌 PayFlow — Distributed Systems Lab</h1>
-<p><em>Build it. Break it. Understand it.</em> — a payment system under a swirling night sky.  <span class="tag">Release 5: Academy Campaign</span></p>
+<p><em>Build it. Break it. Understand it.</em> — a payment system under a swirling night sky.  <span class="tag">Release 6: Reconciliation, Settlement &amp; the Night Mentor</span></p>
 
 <section><h2>1. Merchant</h2>
  <input id="name" value="Demo Merchant"><button onclick="register()">Register merchant</button>
@@ -232,7 +235,7 @@ HTML = """<!doctype html>
 
 
 <section><h2>7. 🎓 Academy — the Starry Night campaign</h2>
- <p>Ten chapters, fourteen missions, one constellation to complete.
+ <p>Ten chapters, sixteen missions, one constellation to complete.
  XP is <b>proved by backend state</b>, never claimed: start a mission,
  do the real thing in the system above, then submit and let the
  backend check its own records.</p>
@@ -255,43 +258,135 @@ HTML = """<!doctype html>
  faults above — the scene updates itself.</p></div>
 </section>
 
+
+<section><h2>9. 🔎 Reconciliation &amp; Settlement — two truths, one ledger</h2>
+ <p>The provider's settlement report is <em>their</em> truth. Generate it,
+ corrupt it, import it, and let reconciliation find every disagreement —
+ including payments lost in UNKNOWN, which it proposes resolving from
+ evidence (never auto-resolved, never retried blind).</p>
+ <select id="reconDiscrepancy">
+  <option value="">clean report</option>
+  <option value="amount_mismatch">inject amount mismatch</option>
+  <option value="missing">inject missing row</option>
+  <option value="duplicate">inject duplicate row</option>
+  <option value="status_mismatch">inject status mismatch</option>
+  <option value="unknown_reference">inject unknown reference</option>
+ </select>
+ <button onclick="reconReport()">Generate provider report</button>
+ <button onclick="reconImportRun()">Import + run reconciliation</button>
+ <button onclick="reconApply()">Apply proposed resolutions</button>
+ <div class="explain" id="reconExplain"><b>Reconciliation debrief:</b>
+ Generate a report to begin. Discrepancies are evidence to investigate,
+ not errors to auto-fix.</div>
+ <p>Settlement pays out your merchant payable — partial allowed, exactly
+ once per idempotency key, never below zero.</p>
+ settle <input id="settleAmount" type="number" value="1000" size="8">
+ <input id="settleCurrency" value="INR" size="4">
+ <button onclick="settle()">💸 Settle / pay out</button>
+ <button onclick="settlementsView()">My settlements</button>
+</section>
+
+<section><h2>10. 🌙 The Night Mentor — ask the sky</h2>
+ <p>A rule-based mentor (no LLM, no API key): it explains concepts from a
+ fixed knowledge base and analyzes incidents from your <em>actual stored
+ state</em> — it never invents facts and never touches payments, ledger
+ or XP.</p>
+ <input id="mentorQuestion" size="52"
+  placeholder="Ask: why is UNKNOWN not FAILED? / why are payments failing?">
+ <button onclick="mentorAsk()">Ask mentor</button>
+ <button onclick="mentorAnalyze()">🔭 Analyze my incident</button>
+ <select id="mentorMode"><option value="SOCRATIC">Socratic hints</option>
+ <option value="DIRECT">Direct hints</option></select>
+ <input id="mentorMission" size="24" placeholder="mission id for a hint">
+ <button onclick="mentorHint()">💡 Hint</button>
+ <div class="explain" id="mentorOut"><b>Mentor:</b> The stars are patient.
+ Ask about idempotency, breakers, outbox, DLQ, ledger, reconciliation…</div>
+</section>
+
 <section><h2>State</h2><pre id="out">Register a merchant to begin.</pre></section>
 
 <script>
-// Generated Starry Night starfield: inline canvas, no external assets.
-// Twinkling stops for prefers-reduced-motion (static stars still drawn).
+// Living Starry Night sky: twinkling stars drifting in parallax layers,
+// an occasional shooting star, crescent moon. Inline canvas only.
+// Performance: requestAnimationFrame, star count capped, devicePixelRatio
+// capped at 1.5, animation pauses when the tab is hidden. Users with
+// prefers-reduced-motion get a static sky (drawn once, no loop).
 (function(){
   const canvas=document.getElementById('starfield'), ctx=canvas.getContext('2d');
   const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let stars=[];
+  let stars=[], shoot=null, nextShoot=0, rafId=null, W=0, H=0;
   function resize(){
-    canvas.width=innerWidth; canvas.height=innerHeight;
-    const count=Math.min(260, Math.floor(innerWidth*innerHeight/9000));
-    stars=Array.from({length:count},()=>({
-      x:Math.random()*canvas.width, y:Math.random()*canvas.height,
-      r:Math.random()*1.6+.4, phase:Math.random()*Math.PI*2,
-      gold:Math.random()<.35}));
-    draw(0);
+    const dpr=Math.min(window.devicePixelRatio||1, 1.5);
+    W=innerWidth; H=innerHeight;
+    canvas.width=Math.floor(W*dpr); canvas.height=Math.floor(H*dpr);
+    canvas.style.width=W+'px'; canvas.style.height=H+'px';
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const count=Math.min(240, Math.floor(W*H/9000));
+    stars=Array.from({length:count},()=>{
+      const layer=Math.random();  // 0 far .. 1 near (parallax depth)
+      return {x:Math.random()*W, y:Math.random()*H,
+        r:.4+layer*1.5, layer:layer,
+        phase:Math.random()*Math.PI*2,
+        twinkle:.6+Math.random()*1.4,
+        driftX:(2+layer*9)/60,          // slow float, px per frame @60fps
+        driftY:Math.sin(Math.random()*Math.PI*2)*.012,
+        gold:Math.random()<.35};
+    });
+    if(reduced) draw(0);
   }
-  function draw(t){
-    ctx.clearRect(0,0,canvas.width,canvas.height);
-    for(const s of stars){
-      const tw=reduced?0.85:0.55+0.45*Math.sin(t/700+s.phase);
-      ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2);
-      ctx.fillStyle=s.gold?`rgba(246,196,83,${tw})`:`rgba(238,241,255,${tw})`;
-      ctx.shadowColor=s.gold?'#f6c453':'#aebfff'; ctx.shadowBlur=8*tw;
-      ctx.fill();
-    }
-    // Crescent moon, top right.
+  function drawMoon(){
     ctx.shadowBlur=30; ctx.shadowColor='#f6c453';
-    ctx.beginPath(); ctx.arc(canvas.width-90,84,34,0,Math.PI*2);
+    ctx.beginPath(); ctx.arc(W-90,84,34,0,Math.PI*2);
     ctx.fillStyle='#fdf6d8'; ctx.fill();
     ctx.shadowBlur=0; ctx.beginPath();
-    ctx.arc(canvas.width-72,72,30,0,Math.PI*2);
+    ctx.arc(W-72,72,30,0,Math.PI*2);
     ctx.fillStyle='#0b1035'; ctx.fill();
-    if(!reduced) requestAnimationFrame(draw);
   }
-  addEventListener('resize',resize); resize();
+  function draw(t){
+    ctx.clearRect(0,0,W,H);
+    for(const s of stars){
+      if(!reduced){
+        s.x+=s.driftX; s.y+=s.driftY+Math.sin(t/2400+s.phase)*.03;
+        if(s.x>W+4){s.x=-4; s.y=Math.random()*H;}
+        if(s.y>H+4)s.y=-4; if(s.y<-4)s.y=H+4;
+      }
+      const tw=reduced?0.85:0.45+0.55*Math.abs(Math.sin(t/700*s.twinkle+s.phase));
+      ctx.beginPath(); ctx.arc(s.x,s.y,s.r,0,Math.PI*2);
+      ctx.fillStyle=s.gold?`rgba(246,196,83,${tw})`:`rgba(238,241,255,${tw})`;
+      ctx.shadowColor=s.gold?'#f6c453':'#aebfff';
+      ctx.shadowBlur=(4+s.layer*8)*tw;
+      ctx.fill();
+    }
+    ctx.shadowBlur=0;
+    // Occasional shooting star (tasteful: every ~7-16s, brief gold streak).
+    if(!reduced){
+      if(!shoot && t>nextShoot){
+        shoot={x:W*(.25+Math.random()*.6), y:H*Math.random()*.35,
+               vx:-(7+Math.random()*5), vy:3.5+Math.random()*2.5, life:1};
+        nextShoot=t+7000+Math.random()*9000;
+      }
+      if(shoot){
+        shoot.x+=shoot.vx; shoot.y+=shoot.vy; shoot.life-=.022;
+        const grad=ctx.createLinearGradient(shoot.x,shoot.y,
+          shoot.x-shoot.vx*11, shoot.y-shoot.vy*11);
+        grad.addColorStop(0,`rgba(255,233,168,${Math.max(shoot.life,0)})`);
+        grad.addColorStop(1,'rgba(255,233,168,0)');
+        ctx.strokeStyle=grad; ctx.lineWidth=2; ctx.lineCap='round';
+        ctx.beginPath(); ctx.moveTo(shoot.x,shoot.y);
+        ctx.lineTo(shoot.x-shoot.vx*11, shoot.y-shoot.vy*11); ctx.stroke();
+        if(shoot.life<=0) shoot=null;
+      }
+    }
+    drawMoon();
+  }
+  function loop(t){ draw(t); rafId=requestAnimationFrame(loop); }
+  function start(){ if(!reduced && rafId===null && !document.hidden)
+    rafId=requestAnimationFrame(loop); }
+  function stop(){ if(rafId!==null){cancelAnimationFrame(rafId); rafId=null;} }
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden) stop(); else start(); });
+  addEventListener('resize',resize);
+  resize(); start();
 })();
 let apiKey = '';  // in-memory only: never persist secrets in the browser
 const out = document.getElementById('out');
@@ -649,6 +744,88 @@ async function refresh(){
     fetch('/api/v1/missions/progress',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json()),
     fetch('/api/v1/ledger/balance',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json())]);
   show({providers,payments,missions,ledgerBalance});
+}
+
+let lastReport=null, lastRunId='';
+function reconSay(html){ document.getElementById('reconExplain').innerHTML=
+  '<b>Reconciliation debrief:</b> '+html; }
+async function reconReport(){
+  const d=document.getElementById('reconDiscrepancy').value;
+  const path='/api/v1/reconciliation/provider-report?provider=MOCK_PROVIDER_A'
+    +(d?('&discrepancies='+d):'');
+  const r=await fetch(path,{headers:{Authorization:'Bearer '+apiKey}});
+  lastReport=await r.json(); show({status:r.status,...lastReport});
+  reconSay('Provider report generated: '+lastReport.count+' row(s)'
+    +(lastReport.discrepanciesInjected.length
+      ? ', corrupted with: '+lastReport.discrepanciesInjected.join(', ')
+      : ', clean')
+    +'. Now import it and run reconciliation — watch which truth wins.');
+}
+async function reconImportRun(){
+  if(!lastReport) return reconSay('Generate a provider report first.');
+  const imp=await call('POST','/api/v1/reconciliation/imports',
+    {provider:'MOCK_PROVIDER_A', rows:lastReport.rows, source:'generated'});
+  if(!imp.id) return;
+  const run=await call('POST','/api/v1/reconciliation/runs',{importId:imp.id});
+  if(!run.id) return;
+  lastRunId=run.id;
+  const sm=run.summary;
+  reconSay(sm.discrepancyCount===0
+    ? '✨ Perfect agreement: '+sm.matched+'/'+sm.totalRows+
+      ' rows matched internal payments and ledger. Two truths, one story.'
+    : '🔎 '+sm.matched+' matched, <b>'+sm.discrepancyCount+
+      ' discrepanc(ies)</b> '+JSON.stringify(sm.byType)+'. '+
+      (sm.proposedResolutions
+        ? sm.proposedResolutions+' UNKNOWN resolution(s) proposed from '+
+          'provider evidence — review, then Apply. Nothing was auto-resolved.'
+        : 'Mismatches are evidence to investigate, not auto-fix.'));
+}
+async function reconApply(){
+  if(!lastRunId) return reconSay('Run reconciliation first.');
+  const d=await call('POST',
+    '/api/v1/reconciliation/runs/'+lastRunId+'/apply-resolutions',{});
+  if(d.appliedCount!==undefined) reconSay(d.appliedCount
+    ? '⚖️ Applied '+d.appliedCount+' resolution(s) exactly once — '+
+      'UNKNOWN payments settled through the normal path, ledger posted. '+
+      'Applying again changes nothing.'
+    : 'Nothing to apply: proposals already applied or none proposed. '+
+      'Exactly-once holds.');
+}
+async function settle(){
+  const d=await call('POST','/api/v1/settlements',
+    {amountMinor:+document.getElementById('settleAmount').value,
+     currency:document.getElementById('settleCurrency').value},
+    {'Idempotency-Key':crypto.randomUUID()});
+  if(d.id) reconSay('💸 Settled '+d.amountMinor+' '+d.currency+
+    ' (minor units). Payable after: '+d.payableBalanceAfterMinor+
+    '. Debit merchant payable, credit settlement clearing — trial '+
+    'balance still balanced.');
+}
+async function settlementsView(){ await call('GET','/api/v1/settlements'); }
+function mentorSay(text){
+  const el=document.getElementById('mentorOut');
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduced){ el.textContent='Mentor: '+text; return; }
+  el.textContent='Mentor: '; let i=0;
+  const timer=setInterval(()=>{ i+=3;
+    el.textContent='Mentor: '+text.slice(0,i);
+    if(i>=text.length) clearInterval(timer); },12);
+}
+async function mentorAsk(){
+  const q=document.getElementById('mentorQuestion').value;
+  const d=await call('POST','/api/v1/copilot/ask',{question:q});
+  if(d.answer) mentorSay(d.answer);
+}
+async function mentorAnalyze(){
+  const d=await call('POST','/api/v1/copilot/analyze-incident',{});
+  if(d.answer) mentorSay(d.answer+' '+(d.findings||[])
+    .map(f=>'['+f.severity+'] '+f.evidence+' → '+f.nextStep).join(' '));
+}
+async function mentorHint(){
+  const d=await call('POST','/api/v1/copilot/hint',
+    {missionId:document.getElementById('mentorMission').value,
+     mode:document.getElementById('mentorMode').value});
+  if(d.answer) mentorSay(d.answer);
 }
 </script></body></html>
 """
