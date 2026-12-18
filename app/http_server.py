@@ -1,0 +1,161 @@
+"""HTTP layer: routing, JSON errors, correlation ids. Stdlib http.server only."""
+import json
+import re
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+from . import academy, chaos
+from .dashboard import HTML
+from .errors import ApiError
+from .merchant import authenticate, register_merchant
+from .payment import create_payment, get_payment, resolve_payment
+from .provider import BEHAVIOURS, find_provider
+from .store import Store
+from .util import new_id
+
+
+def make_handler(store):
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *args):
+            pass
+
+        # -- plumbing -----------------------------------------------------
+        def _send(self, status, body, content_type="application/json", extra=None):
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("X-Correlation-Id", self.correlation_id)
+            self.send_header("X-Request-Id", self.correlation_id)
+            for key, value in (extra or {}).items():
+                self.send_header(key, value)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _body(self):
+            length = int(self.headers.get("Content-Length") or 0)
+            if not length:
+                return {}
+            try:
+                return json.loads(self.rfile.read(length))
+            except (ValueError, UnicodeDecodeError):
+                raise ApiError(400, "VALIDATION_ERROR", "Request body must be valid JSON")
+
+        def _auth(self):
+            return authenticate(store, self.headers.get("Authorization"))
+
+        # -- routing ------------------------------------------------------
+        def _dispatch(self, method):
+            self.correlation_id = self.headers.get("X-Correlation-Id") or new_id()
+            parsed = urlparse(self.path)
+            path, query = parsed.path.rstrip("/") or "/", parse_qs(parsed.query)
+            try:
+                self._route(method, path, query)
+            except ApiError as exc:
+                self._send(exc.status, {"error": {"code": exc.code, "message": exc.message,
+                                                  "details": exc.details},
+                                        "correlationId": self.correlation_id})
+            except BrokenPipeError:
+                pass
+            except Exception as exc:  # keep errors consistent, never leak a stack
+                self._send(500, {"error": {"code": "INTERNAL_ERROR", "message": str(exc)},
+                                 "correlationId": self.correlation_id})
+
+        def _route(self, method, path, query):
+            if method == "GET" and path == "/":
+                return self._send(200, HTML.encode(), "text/html; charset=utf-8")
+            if method == "GET" and path in ("/health", "/api/v1/health"):
+                return self._send(200, {"status": "UP", "service": "payflow-lab"})
+            if method == "POST" and path == "/api/v1/merchants":
+                return self._send(201, register_merchant(store, self._body().get("name")))
+
+            merchant = self._auth()  # everything below requires a merchant API key
+
+            if method == "POST" and path == "/api/v1/payments":
+                payment, replayed = create_payment(
+                    store, merchant, self._body(), self.headers.get("Idempotency-Key"))
+                extra = {"Idempotent-Replay": "true"} if replayed else {}
+                return self._send(200 if replayed else 201, payment, extra=extra)
+            if method == "GET" and path == "/api/v1/payments":
+                items = [p for p in store.payments.values()
+                         if p["merchantId"] == merchant["id"]]
+                if "status" in query:
+                    items = [p for p in items if p["status"] == query["status"][0]]
+                items.sort(key=lambda p: p["createdAt"])
+                return self._send(200, {"payments": items, "count": len(items)})
+
+            match = re.fullmatch(r"/api/v1/payments/([^/]+)(?:/(attempts|history|resolve))?", path)
+            if match:
+                payment_id, sub = match.groups()
+                if method == "GET" and sub is None:
+                    return self._send(200, get_payment(store, merchant, payment_id))
+                if method == "GET" and sub in ("attempts", "history"):
+                    get_payment(store, merchant, payment_id)  # ownership check
+                    rows = store.attempts if sub == "attempts" else store.history
+                    rows = [r for r in rows if r["paymentId"] == payment_id]
+                    return self._send(200, {sub: rows, "count": len(rows)})
+                if method == "POST" and sub == "resolve":
+                    return self._send(200, resolve_payment(store, merchant, payment_id, self._body()))
+
+            if method == "GET" and path == "/api/v1/providers":
+                providers = sorted(store.providers.values(), key=lambda p: p.priority)
+                return self._send(200, {"providers": [p.to_dict() for p in providers]})
+            match = re.fullmatch(r"/api/v1/providers/([^/]+)", path)
+            if method == "PATCH" and match:
+                return self._send(200, self._patch_provider(match.group(1)))
+
+            if method == "POST" and path == "/api/v1/chaos/faults":
+                return self._send(201, chaos.inject_fault(store, self._body()))
+            if method == "GET" and path == "/api/v1/chaos/faults":
+                return self._send(200, {"faults": store.faults})
+            if method in ("POST", "DELETE") and path in ("/api/v1/chaos/reset", "/api/v1/chaos/faults"):
+                self._body()
+                return self._send(200, chaos.reset_faults(store))
+
+            if method == "GET" and path == "/api/v1/missions":
+                return self._send(200, {"missions": academy.MISSIONS})
+            if method in ("GET", "POST") and path == "/api/v1/missions/progress":
+                if method == "POST":
+                    self._body()
+                return self._send(200, academy.progress(store, merchant))
+
+            raise ApiError(404, "NOT_FOUND", f"No route for {method} {path}")
+
+        def _patch_provider(self, code_or_id):
+            body = self._body()
+            with store.lock:
+                provider = find_provider(store.providers, code_or_id)
+                if not provider:
+                    raise ApiError(404, "NOT_FOUND", "Provider not found")
+                if "enabled" in body:
+                    if not isinstance(body["enabled"], bool):
+                        raise ApiError(400, "VALIDATION_ERROR", "enabled must be a boolean")
+                    provider.enabled = body["enabled"]
+                behaviour = body.get("behaviour", body.get("behavior"))
+                if behaviour is not None:
+                    if behaviour not in BEHAVIOURS:
+                        raise ApiError(400, "VALIDATION_ERROR",
+                                       f"behaviour must be one of {BEHAVIOURS}")
+                    provider.behaviour = behaviour
+                for field, attr in (("latency_ms", "latency_ms"), ("latencyMs", "latency_ms"),
+                                    ("timeout_ms", "timeout_ms"), ("timeoutMs", "timeout_ms")):
+                    if field in body:
+                        if not isinstance(body[field], int) or body[field] < 0:
+                            raise ApiError(400, "VALIDATION_ERROR", f"{field} must be a non-negative integer")
+                        setattr(provider, attr, body[field])
+                return provider.to_dict()
+
+        do_GET = lambda self: self._dispatch("GET")
+        do_POST = lambda self: self._dispatch("POST")
+        do_PATCH = lambda self: self._dispatch("PATCH")
+        do_DELETE = lambda self: self._dispatch("DELETE")
+
+    return Handler
+
+
+def serve(host="127.0.0.1", port=8000, store=None):
+    server = ThreadingHTTPServer((host, port), make_handler(store or Store()))
+    print(f"PayFlow Lab listening on http://{host}:{server.server_address[1]}")
+    return server
