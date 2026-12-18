@@ -45,7 +45,7 @@ class Client:
 
 class ApiTestCase(unittest.TestCase):
     def setUp(self):
-        self.store = Store()
+        self.store = Store(":memory:")
         self.server = serve("127.0.0.1", 0, self.store)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.client = Client(f"http://127.0.0.1:{self.server.server_address[1]}")
@@ -54,6 +54,7 @@ class ApiTestCase(unittest.TestCase):
     def tearDown(self):
         self.server.shutdown()
         self.server.server_close()
+        self.store.close()
 
 
 class TestMerchantAndAuth(ApiTestCase):
@@ -130,6 +131,7 @@ class TestIdempotency(ApiTestCase):
             thread.start()
         for thread in threads:
             thread.join()
+        self.assertEqual(len(results), 50)  # no dropped/reset connections
         self.assertEqual(len({body["id"] for _, body, _ in results}), 1)
         self.assertEqual(sum(1 for status, _, _ in results if status == 201), 1)
         self.assertEqual(len(self.store.payments), 1)

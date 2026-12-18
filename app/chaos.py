@@ -1,8 +1,9 @@
 """Chaos Lab (simulation) bounded context: real runtime fault injection.
 
-Faults mutate provider runtime state, so they affect actual routing and
-latency for new payments. They never touch existing payment state —
-simulation commands must not bypass payment domain invariants.
+Faults mutate provider state (persisted, so they survive restart until
+reset), so they affect actual routing and latency for new payments. They
+never touch existing payment state — simulation commands must not bypass
+payment domain invariants.
 """
 from .errors import ApiError
 from .provider import find_provider
@@ -29,15 +30,16 @@ def inject_fault(store, body):
             raise ApiError(400, "VALIDATION_ERROR", "faultType must be OUTAGE or LATENCY")
         fault = {"id": new_id(), "target": provider.code, "faultType": fault_type,
                  "parameters": params, "createdAt": now_iso()}
-        store.faults.append(fault)
+        with store.transaction():
+            store.save_provider(provider)
+            store.insert_fault(fault)
         return fault
 
 
 def reset_faults(store):
-    with store.lock:
+    with store.lock, store.transaction():
         for provider in store.providers.values():
             provider.outage = False
             provider.latency_ms = 0
-        cleared = len(store.faults)
-        store.faults.clear()
-        return {"cleared": cleared}
+            store.save_provider(provider)
+        return {"cleared": store.clear_faults()}

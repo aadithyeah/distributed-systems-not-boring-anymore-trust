@@ -21,7 +21,7 @@ MISSIONS = [
 
 
 def _conditions(store, merchant_id):
-    payments = [p for p in store.payments.values() if p["merchantId"] == merchant_id]
+    payments = store.list_payments(merchant_id)
     return {
         "idempotent-replay": any(p["replayCount"] >= 1 for p in payments),
         "unknown-resolution": any(p["resolvedFromUnknown"] for p in payments),
@@ -33,12 +33,13 @@ def _conditions(store, merchant_id):
 def progress(store, merchant):
     with store.lock:
         conditions = _conditions(store, merchant["id"])
-        awarded = store.awarded_xp.setdefault(merchant["id"], set())
+        awarded = store.awarded_missions(merchant["id"])
         missions = []
         for mission in MISSIONS:
             completed = conditions[mission["id"]]
             newly_awarded = completed and mission["id"] not in awarded
             if newly_awarded:
+                store.award_mission(merchant["id"], mission["id"], mission["xp"])
                 awarded.add(mission["id"])
             missions.append({**mission, "completed": completed,
                              "xpAwarded": mission["xp"] if mission["id"] in awarded else 0,

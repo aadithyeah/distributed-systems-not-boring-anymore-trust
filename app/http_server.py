@@ -4,7 +4,7 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
-from . import academy, chaos
+from . import academy, chaos, ledger
 from .dashboard import HTML
 from .errors import ApiError
 from .merchant import authenticate, register_merchant
@@ -79,11 +79,8 @@ def make_handler(store):
                 extra = {"Idempotent-Replay": "true"} if replayed else {}
                 return self._send(200 if replayed else 201, payment, extra=extra)
             if method == "GET" and path == "/api/v1/payments":
-                items = [p for p in store.payments.values()
-                         if p["merchantId"] == merchant["id"]]
-                if "status" in query:
-                    items = [p for p in items if p["status"] == query["status"][0]]
-                items.sort(key=lambda p: p["createdAt"])
+                items = store.list_payments(
+                    merchant["id"], query.get("status", [None])[0])
                 return self._send(200, {"payments": items, "count": len(items)})
 
             match = re.fullmatch(r"/api/v1/payments/([^/]+)(?:/(attempts|history|resolve))?", path)
@@ -93,8 +90,8 @@ def make_handler(store):
                     return self._send(200, get_payment(store, merchant, payment_id))
                 if method == "GET" and sub in ("attempts", "history"):
                     get_payment(store, merchant, payment_id)  # ownership check
-                    rows = store.attempts if sub == "attempts" else store.history
-                    rows = [r for r in rows if r["paymentId"] == payment_id]
+                    rows = (store.attempts_for(payment_id) if sub == "attempts"
+                            else store.history_for(payment_id))
                     return self._send(200, {sub: rows, "count": len(rows)})
                 if method == "POST" and sub == "resolve":
                     return self._send(200, resolve_payment(store, merchant, payment_id, self._body()))
@@ -121,6 +118,16 @@ def make_handler(store):
                     self._body()
                 return self._send(200, academy.progress(store, merchant))
 
+            if method == "GET" and path == "/api/v1/ledger/accounts":
+                accounts = ledger.list_accounts(store, merchant)
+                return self._send(200, {"accounts": accounts, "count": len(accounts)})
+            if method == "GET" and path == "/api/v1/ledger/transactions":
+                txns = ledger.list_transactions(store, merchant)
+                return self._send(200, {"transactions": txns, "count": len(txns),
+                                        "trialBalance": ledger.trial_balance(store, merchant)})
+            if method == "GET" and path == "/api/v1/ledger/balance":
+                return self._send(200, ledger.balance(store, merchant))
+
             raise ApiError(404, "NOT_FOUND", f"No route for {method} {path}")
 
         def _patch_provider(self, code_or_id):
@@ -145,6 +152,7 @@ def make_handler(store):
                         if not isinstance(body[field], int) or body[field] < 0:
                             raise ApiError(400, "VALIDATION_ERROR", f"{field} must be a non-negative integer")
                         setattr(provider, attr, body[field])
+                store.save_provider(provider)
                 return provider.to_dict()
 
         do_GET = lambda self: self._dispatch("GET")
@@ -155,7 +163,15 @@ def make_handler(store):
     return Handler
 
 
-def serve(host="127.0.0.1", port=8000, store=None):
-    server = ThreadingHTTPServer((host, port), make_handler(store or Store()))
+class _Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # Default backlog (5) resets connections under the 50-concurrent-
+    # duplicate-requests idempotency test; accept a realistic burst.
+    request_queue_size = 128
+
+
+def serve(host="127.0.0.1", port=8000, store=None, db_path=None):
+    server = _Server((host, port),
+                                 make_handler(store or Store(db_path)))
     print(f"PayFlow Lab listening on http://{host}:{server.server_address[1]}")
     return server

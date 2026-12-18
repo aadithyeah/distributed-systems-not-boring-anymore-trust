@@ -13,7 +13,7 @@ HTML = """<!doctype html>
  .tag{color:#7dd3fc}
 </style></head><body>
 <h1>PayFlow — Distributed Systems Lab</h1>
-<p>Build it. Break it. Understand it. <span class="tag">Phase 1 slice</span></p>
+<p>Build it. Break it. Understand it. <span class="tag">Phase 2: persistence + ledger</span></p>
 
 <section><h2>1. Merchant</h2>
  <input id="name" value="Demo Merchant"><button onclick="register()">Register merchant</button>
@@ -32,6 +32,11 @@ HTML = """<!doctype html>
  <button class="warn" onclick="fault('LATENCY')">Latency 1000ms: Provider A</button>
  <button onclick="resetFaults()">Reset faults</button>
  <button onclick="refresh()">Refresh providers / payments / missions</button></section>
+
+<section><h2>4. Ledger</h2>
+ <button onclick="ledger()">Show my ledger balance + transactions</button>
+ <p>Every succeeded payment settles exactly once: debit provider clearing,
+ credit merchant payable. Balances are derived from entries, never stored.</p></section>
 
 <section><h2>State</h2><pre id="out">Register a merchant to begin.</pre></section>
 
@@ -64,13 +69,21 @@ async function fault(type){
   await call('POST','/api/v1/chaos/faults',
     {target:'MOCK_PROVIDER_A', faultType:type, parameters:{latency_ms:1000}});
 }
+async function ledger(){
+  const h = {headers:{Authorization:'Bearer '+apiKey}};
+  const [balance,transactions] = await Promise.all([
+    fetch('/api/v1/ledger/balance',h).then(r=>r.json()),
+    fetch('/api/v1/ledger/transactions',h).then(r=>r.json())]);
+  show({balance,transactions});
+}
 async function resetFaults(){ await call('POST','/api/v1/chaos/reset',{}); }
 async function refresh(){
-  const [providers,payments,missions] = await Promise.all([
+  const [providers,payments,missions,ledgerBalance] = await Promise.all([
     fetch('/api/v1/providers',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json()),
     fetch('/api/v1/payments',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json()),
-    fetch('/api/v1/missions/progress',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json())]);
-  show({providers,payments,missions});
+    fetch('/api/v1/missions/progress',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json()),
+    fetch('/api/v1/ledger/balance',{headers:{Authorization:'Bearer '+apiKey}}).then(r=>r.json())]);
+  show({providers,payments,missions,ledgerBalance});
 }
 </script></body></html>
 """

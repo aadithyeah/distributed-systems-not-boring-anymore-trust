@@ -1,8 +1,8 @@
 # Architecture
 
 PayFlow is organised around **business capabilities (bounded contexts)**,
-not technical layers — the PRD's core architectural decision. This Phase 1
-slice keeps those boundaries as Python modules inside one process (a modular
+not technical layers — the PRD's core architectural decision. This slice
+keeps those boundaries as Python modules inside one process (a modular
 monolith), mirroring the future Spring modules.
 
 ## Bounded contexts → modules
@@ -14,9 +14,11 @@ monolith), mirroring the future Spring modules.
 | Provider Integration | `app/provider.py` | Adapter contract (`charge()`), mock providers, health, priority routing | Payment transitions |
 | Simulation Engine | `app/chaos.py` | Fault injection (outage, latency), reset | Payment state — faults only change provider runtime behaviour |
 | Game / Learning Engine | `app/academy.py` | Mission catalog, XP verified against stored state | Client-reported completion |
-| (later) Ledger, Reconciliation, AI Copilot | — | Not in this slice | — |
+| Ledger & Financial Accounting | `app/ledger.py` | Double-entry settlement, derived balances, trial balance | Payment state, payouts/refunds (later) |
+| (later) Reconciliation, AI Copilot | — | Not in this slice | — |
 
-Supporting modules: `app/store.py` (in-memory state), `app/http_server.py`
+Supporting modules: `app/store.py` (SQLite persistence: migrations,
+foreign keys, WAL, unique constraints), `app/http_server.py`
 (routing/errors/correlation IDs), `app/dashboard.py` (UI), `app/errors.py`,
 `app/util.py`.
 
@@ -28,10 +30,11 @@ Supporting modules: `app/store.py` (in-memory state), `app/http_server.py`
    (`POST /payments/{id}/resolve`). In production, resolution comes from a
    provider status query / reconciliation, not a human guess.
 2. **Idempotency is exactly-once per (merchant, key).** Same payload replays
-   the original payment; different payload is a `409` conflict. Creation runs
-   under one lock, so 50 concurrent duplicates produce one payment and one
-   provider attempt (proven by test). The production equivalent is a unique
-   DB constraint + transactional insert.
+   the original payment; different payload is a `409` conflict. Since Phase 2
+   this is enforced by `UNIQUE(merchant_id, idempotency_key)` in SQLite (a
+   direct duplicate insert is rejected by the DB — proven by test), with the
+   in-process lock only serialising the mock provider call. 50 concurrent
+   duplicates still produce one payment and one provider attempt.
 3. **State machine is enforced in the domain.** Only
    `CREATED → PROCESSING → SUCCEEDED|FAILED|UNKNOWN` and
    `UNKNOWN → SUCCEEDED|FAILED` are legal; every transition appends an
@@ -40,24 +43,37 @@ Supporting modules: `app/store.py` (in-memory state), `app/http_server.py`
    provider health/latency only; existing payments are untouched.
 5. **XP is proved, not claimed.** Mission completion is computed from stored
    payment state and awarded idempotently.
-6. **Secrets are hashed.** Only the SHA-256 hash of a merchant API key is
-   stored; the raw key is returned once at registration.
+6. **Secrets are hashed and never exposed.** Only the SHA-256 hash of a
+   merchant API key is stored; the raw key is returned once at registration
+   and neither key nor hash appears in logs, errors, or other responses.
+   No secrets are committed anywhere (see README "Secrets rule").
+7. **The ledger always balances.** Every settlement transaction has equal
+   debits and credits per currency; unbalanced postings are rejected.
+   A payment settles at most once (`UNIQUE(payment_id, transaction_type)`),
+   in the same DB transaction as its `SUCCEEDED` transition, so a succeeded
+   payment can never exist without its posting (or vice versa). Balances
+   are derived from entries — there is no mutable balance column.
+8. **Durability.** Merchants, payments, attempts, history, provider config,
+   chaos faults, mission awards and ledger entries survive a restart
+   (SQLite file, WAL). Providers are seeded with `INSERT OR IGNORE` so
+   user-modified config is never reset.
 
 ## Request flow
 
 ```
 Dashboard / curl
   → http_server (correlation ID, auth, JSON errors)
-    → payment.create_payment (idempotency check under lock)
+    → payment.create_payment (idempotency: DB lookup + unique constraint)
       → provider.route (highest-priority healthy provider)
         → provider.charge → SUCCEEDED | FAILED | TIMEOUT
-      → transition + attempt + history recorded
-      → TIMEOUT becomes UNKNOWN (no fallback attempt)
+      → transition + attempt + history persisted
+      → SUCCEEDED also posts ledger settlement in the same DB transaction
+      → TIMEOUT becomes UNKNOWN (no fallback attempt, no ledger posting)
 ```
 
 ## Evolution path (per PRD)
 
-Swap `store.py` for PostgreSQL schemas per context → introduce Kafka events
-and workers → extract simulation and AI services → React frontend →
-OpenTelemetry/Grafana → Docker/Azure. The module boundaries above are the
-seams for each extraction.
+SQLite (Phase 2) → PostgreSQL schemas per context (same tables/constraints,
+see ADR 0002) → introduce Kafka events and workers → extract simulation and
+AI services → React frontend → OpenTelemetry/Grafana → Docker/Azure. The
+module boundaries above are the seams for each extraction.

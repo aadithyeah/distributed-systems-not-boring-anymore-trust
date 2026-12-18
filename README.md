@@ -8,13 +8,14 @@ failures, and learn why `UNKNOWN` is not `FAILED`.
 
 ## What this repo is (honest scope)
 
-This is a **simple, working Phase 1 slice** of the full PayFlow PRD
+This is a **simple, working slice** of the full PayFlow PRD
 (a 24-week Java 21 / Spring Boot / React / PostgreSQL / Kafka / Redis platform).
-To make it runnable anywhere with zero setup, this slice is implemented in
-**Python 3.12, standard library only** — no dependencies, no database, state
-is in-memory. It implements the PRD's Phase 1 Payment Foundation plus a taste
-of the Chaos Lab and Academy. See
+To make it runnable anywhere with zero setup, it is implemented in
+**Python 3.12, standard library only** — no dependencies. **Phase 1**
+(Payment Foundation + Chaos/Academy taste) and **Phase 2** (SQLite
+persistence + double-entry ledger) are implemented. See
 [docs/adr/0001-simple-python-phase1.md](docs/adr/0001-simple-python-phase1.md)
+and [docs/adr/0002-sqlite-persistence-and-ledger.md](docs/adr/0002-sqlite-persistence-and-ledger.md)
 for why, and the roadmap mapping below for what comes next.
 
 Implemented and tested:
@@ -33,12 +34,20 @@ Implemented and tested:
   routing/latency for new payments, plus reset
 - Academy missions (idempotency, UNKNOWN resolution, provider fallback) with
   XP awarded only when backend state proves the condition
-- Single-page dashboard at `/` that calls the real API
+- Single-page dashboard at `/` that calls the real API (incl. ledger view)
 - Consistent JSON errors, correlation IDs, UUIDs, ISO-8601 UTC timestamps
+- **Persistence (Phase 2):** everything lives in SQLite (`./payflow.db` by
+  default) with versioned migrations, foreign keys, WAL; idempotency is
+  enforced by a real `UNIQUE(merchant_id, idempotency_key)` constraint, and
+  merchants/payments/provider config/faults/XP survive restarts
+- **Double-entry ledger (Phase 2):** every `SUCCEEDED` payment settles
+  exactly once — debit `provider_clearing:{provider}`, credit
+  `merchant_payable:{merchant}` — balanced by construction, balances derived
+  from entries, trial balance always zero; `FAILED`/`UNKNOWN` post nothing
 
-Not implemented (later PRD phases): persistence, ledger/double-entry,
-reconciliation imports, Kafka/Redis, React frontend, AI Copilot, auth beyond
-API keys, webhooks, refunds. Nothing here fakes those.
+Not implemented (later PRD phases): reconciliation imports, Kafka/Redis,
+React frontend, AI Copilot, auth beyond API keys, webhooks, refunds,
+payouts/settlement batches. Nothing here fakes those.
 
 ## Quickstart
 
@@ -46,7 +55,9 @@ Requires Python 3.10+. No installs.
 
 ```bash
 python3 -m app            # http://127.0.0.1:8000  (dashboard at /)
-python3 -m unittest discover -s tests -v
+                          # state persists in ./payflow.db across restarts
+PAYFLOW_DB_PATH=/tmp/my.db python3 -m app        # or: python3 -m app --db-path /tmp/my.db
+python3 -m unittest discover -s tests -v         # tests use temp DBs, never ./payflow.db
 ```
 
 ## API examples
@@ -55,7 +66,7 @@ python3 -m unittest discover -s tests -v
 # 1. Register a merchant (API key shown once)
 curl -s -X POST localhost:8000/api/v1/merchants \
   -H 'Content-Type: application/json' -d '{"name":"Demo Merchant"}'
-export KEY=pf_live_...   # from the response
+export KEY='<apiKey from the response>'
 
 # 2. Create a payment (amount is in minor units: 4999 = 49.99)
 curl -s -X POST localhost:8000/api/v1/payments \
@@ -85,12 +96,35 @@ curl -s -X POST localhost:8000/api/v1/payments/<payment-id>/resolve \
 curl -s localhost:8000/api/v1/payments -H "Authorization: Bearer $KEY"
 curl -s localhost:8000/api/v1/providers -H "Authorization: Bearer $KEY"
 curl -s localhost:8000/api/v1/missions/progress -H "Authorization: Bearer $KEY"
+
+# 6. Ledger: what do we owe this merchant? (derived from entries)
+curl -s localhost:8000/api/v1/ledger/balance -H "Authorization: Bearer $KEY"
+# {"merchantId":"...","accountId":"merchant_payable:...",
+#  "balances":[{"currency":"INR","payableMinor":4999}],
+#  "trialBalance":[{"currency":"INR","debitMinor":4999,"creditMinor":4999,
+#                   "balanced":true,"differenceMinor":0}]}
+curl -s localhost:8000/api/v1/ledger/transactions -H "Authorization: Bearer $KEY"
+curl -s localhost:8000/api/v1/ledger/accounts -H "Authorization: Bearer $KEY"
+# Restart the server: merchant, payments and ledger are all still there.
 ```
 
 Other endpoints: `GET /health`, `GET /api/v1/payments/{id}`,
 `GET /api/v1/payments/{id}/attempts`, `GET /api/v1/payments/{id}/history`,
 `PATCH /api/v1/providers/{code}` (`enabled`, `behaviour`, `latency_ms`,
-`timeout_ms`), `GET/DELETE /api/v1/chaos/faults`, `GET /api/v1/missions`.
+`timeout_ms`), `GET/DELETE /api/v1/chaos/faults`, `GET /api/v1/missions`,
+`GET /api/v1/ledger/accounts|transactions|balance` (merchant-scoped).
+
+## Ledger model
+
+| Event | Debit | Credit |
+|---|---|---|
+| Payment `SUCCEEDED` (incl. resolved from `UNKNOWN`) | `provider_clearing:{provider_code}` | `merchant_payable:{merchant_id}` |
+| Payment `FAILED` / `UNKNOWN` | — nothing posts — | |
+
+Amounts are minor units in the payment's currency. Posting is idempotent
+per payment (`UNIQUE(payment_id, transaction_type)`), unbalanced postings
+are rejected, and there is no stored balance column — balances and the
+trial balance are computed from `ledger_entries` every time.
 
 Errors are consistent: `{"error":{"code":"...","message":"..."},"correlationId":"..."}`
 with `X-Correlation-Id` / `X-Request-Id` headers on every response.
@@ -106,11 +140,14 @@ app/
   provider.py    Provider integration: adapter contract, mocks, routing
   chaos.py       Simulation: outage/latency fault injection
   academy.py     Learning: missions + XP verified against backend state
+  ledger.py      Ledger: double-entry settlement, balances, trial balance
   http_server.py HTTP routing, JSON errors, correlation IDs
   dashboard.py   Single-page UI (inline CSS/JS, no external assets)
-  store.py       In-memory store + the lock that makes idempotency exact
-tests/test_api.py  unittest suite (auth, lifecycle, 50-thread idempotency,
-                   UNKNOWN/no-blind-retry, fallback, missions, dashboard)
+  store.py       SQLite persistence: migrations, unique idempotency constraint
+tests/test_api.py    Phase 1 suite (auth, lifecycle, 50-thread idempotency,
+                     UNKNOWN/no-blind-retry, fallback, missions, dashboard)
+tests/test_phase2.py Phase 2 suite (restart durability, DB unique constraint,
+                     ledger posting/balance/isolation, no-secrets-in-responses)
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -122,8 +159,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | Phase 1 — Payment Foundation (merchants, payments, providers, idempotency, UNKNOWN) | ✅ Implemented (Python slice) |
 | Chaos Arena (outage, latency experiments) | 🟡 First two experiments |
 | Academy (missions, XP) | 🟡 First 3 missions, state-verified XP |
-| Persistence (PostgreSQL, Flyway), Redis, Kafka events | ⬜ Next: swap `store.py` for Postgres; unique constraint on `(merchant_id, idempotency_key)` |
-| Ledger (double-entry), reconciliation | ⬜ Later phase per PRD |
+| Persistence | 🟡 SQLite now (migrations, WAL, unique idempotency constraint); PostgreSQL/Flyway is the PRD target |
+| Redis, Kafka events | ⬜ Next distributed-systems phase |
+| Ledger (double-entry) | ✅ Settlement posting, derived balances, trial balance |
+| Reconciliation imports | ⬜ Later phase per PRD |
 | React + TypeScript frontend, Architecture Studio | ⬜ Dashboard is the placeholder |
 | Java 21 + Spring Boot modular monolith | ⬜ Target stack; module boundaries here mirror it |
 | AI Copilot (Python + FastAPI) | ⬜ Not started |
@@ -131,11 +170,24 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Limitations
 
-- In-memory state: restarting the server wipes merchants and payments.
-- Payment creation holds one lock across the mock provider call — correct and
-  simple, but it serialises payments; production would use DB constraints.
+- SQLite is a single-file, single-writer database: right for this lab,
+  not a substitute for the PRD's PostgreSQL in production.
+- Payment creation still holds one in-process lock across the mock provider
+  call, so payments serialise within a process. The DB unique constraints
+  (idempotency, one ledger posting per payment) are the real invariants.
+- Ledger covers settlement only: no payouts, refunds, fees, or FX.
 - Mock providers only; no real money, no PCI scope, do not use in production.
 - API keys are bearer secrets over plain HTTP locally; use TLS anywhere else.
+
+## Secrets rule (standing)
+
+**Never add or commit any secrets** — not in `.env.local`, not anywhere in
+code — and code must never expose secrets: API keys are returned only once
+at merchant registration, only their SHA-256 hash is stored, and neither
+keys nor hashes appear in logs, errors, the dashboard, or other responses.
+`.gitignore` covers `.env`, `.env.local` and `.env.*`; only a value-free
+`.env.example` (placeholder names, no values) may be committed. Database
+files (`*.db`) are gitignored too — they contain API-key hashes.
 
 ## Licence
 

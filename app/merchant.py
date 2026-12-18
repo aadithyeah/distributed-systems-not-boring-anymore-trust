@@ -1,4 +1,9 @@
-"""Merchant bounded context: registration + API-key auth."""
+"""Merchant bounded context: registration + API-key auth.
+
+Secrets rule: the raw API key is returned exactly once, in the registration
+response. Only its SHA-256 hash is stored; neither key nor hash is ever
+logged or included in any other API response.
+"""
 import hmac
 import secrets
 
@@ -17,10 +22,7 @@ def register_merchant(store, name):
         "status": "ACTIVE",
         "created_at": now_iso(),
     }
-    with store.lock:
-        store.merchants[merchant["id"]] = merchant
-        store.merchant_by_key_hash[merchant["api_key_hash"]] = merchant["id"]
-    # The raw key is returned exactly once, at registration.
+    store.insert_merchant(merchant)
     return {"id": merchant["id"], "name": merchant["name"], "status": "ACTIVE",
             "apiKey": api_key, "createdAt": merchant["created_at"]}
 
@@ -29,10 +31,9 @@ def authenticate(store, authorization_header):
     if not authorization_header or not authorization_header.startswith("Bearer "):
         raise ApiError(401, "UNAUTHORIZED", "Authorization: Bearer <api_key> is required")
     key_hash = sha256(authorization_header[len("Bearer "):].strip())
-    merchant_id = store.merchant_by_key_hash.get(key_hash)
-    if not merchant_id:
+    merchant = store.merchant_by_key_hash(key_hash)
+    if not merchant or not hmac.compare_digest(merchant["api_key_hash"], key_hash):
         raise ApiError(401, "UNAUTHORIZED", "Invalid API key")
-    merchant = store.merchants[merchant_id]
-    if not hmac.compare_digest(merchant["api_key_hash"], key_hash):
-        raise ApiError(401, "UNAUTHORIZED", "Invalid API key")
-    return merchant
+    # Never hand the hash to callers that serialise the merchant.
+    return {"id": merchant["id"], "name": merchant["name"],
+            "status": merchant["status"], "created_at": merchant["created_at"]}
