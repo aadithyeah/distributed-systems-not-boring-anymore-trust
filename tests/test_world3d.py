@@ -157,6 +157,11 @@ class TestGraphicsMaxAndIntro(ApiTestCase):
                     self.client.base + "/static/intro.mp4") as r:
                 self.assertEqual(r.status, 200)
                 self.assertIn("video/mp4", r.headers["Content-Type"])
+                data = r.read()
+            # Reassembled-from-b64 path (fresh clone, no intro.mp4)
+            # must yield a real MP4, not an empty/corrupt body.
+            self.assertGreater(len(data), 100_000)
+            self.assertEqual(data[4:8], b"ftyp")
         else:
             try:
                 urllib.request.urlopen(

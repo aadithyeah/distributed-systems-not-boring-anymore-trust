@@ -132,7 +132,7 @@ def _sprite_png_b64(name):
     if _SPRITES_B64 is None:
         sprite_dir = pathlib.Path(__file__).parent / "static" / "sprites"
         _SPRITES_B64 = _b64_parts(sprite_dir, "sprites*.b64.json")
-    return _decode_b64(_b64_named(_SPRITES_B64, name))
+    return _cached_decode("sprite", name, _b64_named(_SPRITES_B64, name))
 
 
 _TEXTURES_B64 = None
@@ -143,10 +143,20 @@ def _texture_jpg_b64(name):
     if _TEXTURES_B64 is None:
         tex_dir = pathlib.Path(__file__).parent / "static" / "textures"
         _TEXTURES_B64 = _b64_parts(tex_dir, "textures*.b64.json")
-    return _decode_b64(_b64_named(_TEXTURES_B64, name))
+    return _cached_decode("texture", name, _b64_named(_TEXTURES_B64, name))
 
 
 _MODELS_B64 = None
+
+
+_DECODED_CACHE = {}
+
+
+def _cached_decode(kind, name, encoded):
+    key = (kind, name)
+    if key not in _DECODED_CACHE:
+        _DECODED_CACHE[key] = _decode_b64(encoded)
+    return _DECODED_CACHE[key]
 
 
 def _model_glb_b64(name):
@@ -154,30 +164,37 @@ def _model_glb_b64(name):
     if _MODELS_B64 is None:
         model_dir = pathlib.Path(__file__).parent / "static" / "models"
         _MODELS_B64 = _b64_parts(model_dir, "models*.b64.json")
-    return _decode_b64(_b64_named(_MODELS_B64, name))
+    return _cached_decode("model", name, _b64_named(_MODELS_B64, name))
 
 
 def _intro_mp4():
     """Intro cinematic bytes: app/static/intro.mp4 if present, else
-    reassembled from intro-*.b64.json parts ({'intro.mp4': '<b64 chunk>'}
-    per part, concatenated in filename order) so the repo can be pushed
-    through UTF-8-only tooling like the voice clips."""
+    reassembled from intro-*.b64.json parts so the repo can be pushed
+    through UTF-8-only tooling like the voice clips. Part format is
+    {'file': 'intro.mp4', 'part': n, 'of': m, 'data': '<b64 chunk>'};
+    the legacy {'intro.mp4': '<b64 chunk>'} shape is also accepted."""
     static = pathlib.Path(__file__).parent / "static"
     direct = static / "intro.mp4"
     if direct.exists():
         return direct.read_bytes()
     global _INTRO_B64
     if _INTRO_B64 is None:
-        chunks = []
-        for part in sorted(static.glob("intro-*.b64.json")):
+        numbered = []
+        for part in static.glob("intro-*.b64.json"):
             try:
                 data = json.loads(part.read_text())
             except Exception:
                 continue
-            chunk = data.get("intro.mp4") if isinstance(data, dict) else None
+            if not isinstance(data, dict):
+                continue
+            chunk = data.get("data") or data.get("intro.mp4")
             if isinstance(chunk, str):
-                chunks.append(chunk)
-        _INTRO_B64 = "".join(chunks)
+                try:
+                    order = int(data.get("part"))
+                except (TypeError, ValueError):
+                    order = len(numbered) + 1
+                numbered.append((order, chunk))
+        _INTRO_B64 = "".join(chunk for _, chunk in sorted(numbered))
     return _decode_b64(_INTRO_B64)
 
 
