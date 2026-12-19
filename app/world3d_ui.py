@@ -133,7 +133,7 @@ function makeTex(size,draw,rx,ry){
   draw(c.getContext('2d'),size);
   const t=new THREE.CanvasTexture(c);
   t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx||1,ry||1);
-  t.anisotropy=16;t.minFilter=THREE.LinearMipmapLinearFilter;
+  t.anisotropy=8;t.minFilter=THREE.LinearMipmapLinearFilter;
   t.magFilter=THREE.LinearFilter;t.generateMipmaps=true;
   if(t.encoding!==undefined)t.encoding=THREE.sRGBEncoding;
   return t;
@@ -287,7 +287,7 @@ function buildWorld3D(){
   scene.add(hemi);
   const moon=new THREE.DirectionalLight(0xaec6ff,1.55); // cool key
   moon.position.set(-38,52,-30);moon.castShadow=true;
-  moon.shadow.mapSize.set(4096,4096); // HQ: M3 Pro-class
+  moon.shadow.mapSize.set(2048,2048); // HQ (68m frustum: 2048 is plenty)
   moon.shadow.camera.left=-34;moon.shadow.camera.right=34;
   moon.shadow.camera.top=34;moon.shadow.camera.bottom=-34;
   moon.shadow.camera.far=160;moon.shadow.bias=-0.0006;
@@ -324,7 +324,7 @@ function buildWorld3D(){
     const tl=new THREE.TextureLoader();
     const tex=(name,rx,ry,srgb)=>{const t=tl.load('/static/textures/'+name);
       t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);
-      t.anisotropy=16;if(srgb)t.encoding=THREE.sRGBEncoding;return t;};
+      t.anisotropy=8;if(srgb)t.encoding=THREE.sRGBEncoding;return t;};
     const apply=(mat,diff,nor,color,rough)=>{
       if(diff){mat.map=diff;mat.bumpMap=null;}
       if(nor){mat.normalMap=nor;mat.normalScale=new THREE.Vector2(0.9,0.9);}
@@ -772,7 +772,7 @@ function buildWorld3D(){
     const sc=0.45+Math.random()*0.8;dummy.scale.set(sc,sc*0.62,sc);
     dummy.rotation.y=Math.random()*6.28;dummy.updateMatrix();
     bushes.setMatrixAt(bi++,dummy.matrix);}
-  bushes.castShadow=true;scene.add(bushes);
+  scene.add(bushes);
   // red Chola banner near beach path (concept 3)
   const banner=new THREE.Group();banner.position.set(w3x(2160),0,w3z(620));
   cyl(0.06,0.08,5.2,M.wood,0,2.6,0,banner,7);
@@ -802,7 +802,7 @@ function buildWorld3D(){
       blending:THREE.AdditiveBlending}));
     gl.scale.set(1.45*s,1.45*s,1);gl.position.y=fl.position.y;g.add(gl);
     scene.add(g);
-    W3.flames.push({fl,gl,ph:Math.random()*9,s});
+    W3.flames.push({fl,gl,ph:Math.random()*9,s,g,x:g.position.x,z:g.position.z});
     return g;
   }
   // rows of small diyas along mandapam aisle + courtyard + path + beach
@@ -817,10 +817,8 @@ function buildWorld3D(){
     [{x:420,y:820},{x:1120,y:700},{x:1750,y:820},{x:2380,y:820}];
   for(const l of lampSpots)diya(l.x,l.y,1.1,true);
   // real point lights: 7 key spots only (perf budget)
-  for(const [lx,ly,i] of [[420,700,1.05],[980,700,0.9],[1210,700,0.8],
-      [1500,700,0.95],[1750,700,0.85],[2180,700,0.8],[420,430,0.95],
-      [260,620,0.8],[580,620,0.8],[820,700,0.75],[1350,820,0.75],
-      [1950,760,0.8],[2380,900,0.8],[1120,520,0.7]]){
+  for(const [lx,ly,i] of [[420,700,1.05],[1150,700,0.9],
+      [1750,700,0.85],[2180,700,0.8],[420,430,0.95]]){
     const pl=new THREE.PointLight(0xffa845,i*0.55,15,1.8);
     pl.position.set(w3x(lx),2.1,w3z(ly));scene.add(pl);
     W3.lampLights.push({pl,base:i*0.55,ph:Math.random()*9});
@@ -1270,7 +1268,7 @@ function buildWorld3D(){
     const entry={tex:null,failed:false,waiters:[onOk]};
     _spriteTexCache[file]=entry;
     new THREE.TextureLoader().load('/static/sprites/'+file,
-      tex=>{tex.encoding=THREE.sRGBEncoding;tex.anisotropy=16;
+      tex=>{tex.encoding=THREE.sRGBEncoding;tex.anisotropy=8;
         entry.tex=tex;entry.waiters.forEach(f=>f(tex));entry.waiters=[];},
       undefined,()=>{entry.failed=true;entry.waiters=[];});
   }
@@ -1295,6 +1293,7 @@ function buildWorld3D(){
   W3.applyCharMode=applyCharMode;
   window.toggleCharMode=function(){
     W3.charMode=W3.charMode==='sprites'?'models':'sprites';
+    if(W3.charMode==='sprites')W3.sprites.forEach(e=>e._loadTex&&e._loadTex());
     applyCharMode();
     toast(W3.charMode==='sprites'?
       '🎨 Painted sprite characters (HD-2D)':
@@ -1332,6 +1331,7 @@ function buildWorld3D(){
     // load variants: <name>-back/-front/-side, else <name>.png
     const variants=opts.directional?['back','front','side','']:
       ['','front','back'];
+    entry._loadTex=()=>{if(entry._texStarted)return;entry._texStarted=true;
     variants.forEach(v=>{
       const file=name+(v?'-'+v:'')+'.png';
       spriteTexture(file,tex=>{
@@ -1347,7 +1347,8 @@ function buildWorld3D(){
           applyCharMode();
         }
       });
-    });
+    });};
+    if(W3.charMode==='sprites')entry._loadTex();
     return entry;
   }
   W3.attachSprite=attachSprite;
@@ -1444,7 +1445,7 @@ function buildWorld3D(){
         noise('#a85418',1400,.3);
       }
       const tex=new THREE.CanvasTexture(c);
-      tex.encoding=THREE.sRGBEncoding;tex.anisotropy=16;
+      tex.encoding=THREE.sRGBEncoding;tex.anisotropy=8;
       mat.map=tex;mat.color=new THREE.Color(0xffffff);
       mat.roughness=0.78;mat.needsUpdate=true;
     }catch(e){console.warn('outfit repaint failed',e);}
@@ -1462,7 +1463,7 @@ function buildWorld3D(){
         o.castShadow=true;
         const ms=Array.isArray(o.material)?o.material:[o.material];
         ms.forEach(m=>{if(!m)return;
-          m.envMapIntensity=0.18;if(m.map)m.map.anisotropy=16;
+          m.envMapIntensity=0.18;if(m.map)m.map.anisotropy=8;
           if(m.name==='Top_tee'){
             // strip tee texture: flat skin = bare torso (hero)/blouse
             m.map=null;m.normalMap=null;
@@ -1491,6 +1492,25 @@ function buildWorld3D(){
     bone.add(g);return g;
   }
   W3.attachGroup=attachGroup;
+  // Deferred model queue: hero/NPCs first, props/animals/temple
+  // staggered by distance from spawn so first playable frame is fast
+  // and model pops happen far away, not in a 40-request flood.
+  W3.loadQueue=[];W3.loadTotal=0;W3.loadDone=0;W3._loadT=0;
+  W3.enqueueLoad=function(prio,fn){W3.loadQueue.push([prio,fn]);
+    W3.loadTotal++;W3.loadQueue.sort((a,b)=>a[0]-b[0]);
+    if(!W3._loadTimer)W3._loadTimer=setTimeout(()=>{W3._loadTimer=setInterval(()=>W3.pumpLoadQueue(1),90);},2500);}; // hero/NPC parse first
+  W3.pumpLoadQueue=function(dt){
+    // timer-driven (not frame-bound): loading progresses even when
+    // frames are slow; 2 groups per tick keeps parse hitches small
+    for(let k=0;k<2&&W3.loadQueue.length;k++){
+      const job=W3.loadQueue.shift();
+      try{job[1]();}catch(e){console.warn('deferred load failed',e);}
+      W3.loadDone++;}
+    if(!W3.loadQueue.length&&W3._loadTimer){
+      clearInterval(W3._loadTimer);clearTimeout(W3._loadTimer);W3._loadTimer=null;
+      if(W3.loadTotal>3)
+        toast('🏛️ World fully loaded ('+W3.loadDone+' model groups).',2200);}
+  };
   if(window.GLTFLoader){
     const _heroSrc=new URLSearchParams(location.search).get('hero')==='ara'
       ?'hero.glb':'rocket-arjun.glb';
@@ -1530,7 +1550,7 @@ function buildWorld3D(){
               m.color=new THREE.Color(0x7c4c28);m.roughness=0.8;}
             if(m.name==='Skin'&&isAra){m.color=new THREE.Color(0xc9a17e);}
             m.envMapIntensity=0.22;
-            if(m.map){m.map.anisotropy=16;}
+            if(m.map){m.map.anisotropy=8;}
             });}});
         // dress: crown on Head bone, dhoti+sash at Hips/Torso bones
         const head=model.getObjectByName('Head')||
@@ -1690,7 +1710,7 @@ function buildWorld3D(){
         if(m.name==='Shoes'){m.map=null;m.color.setHex(0x7c4c28);}
         if(m.name==='Skin')m.color.setHex(0xc9a17e);
         m.envMapIntensity=0.22;
-        if(m.map)m.map.anisotropy=16;
+        if(m.map)m.map.anisotropy=8;
         m.roughness=0.72;m.metalness=0.02;});});
     const head=model.getObjectByName('Head');
     const torsoB=model.getObjectByName('Spine2')||model.getObjectByName('Torso');
@@ -1766,7 +1786,8 @@ function buildWorld3D(){
   }
   W3.attachModelNPC=attachModelNPC;
   if(window.GLTFLoader){
-    ['townsman','mentor','rocket-priya'].forEach(name=>{
+    ['townsman','mentor','rocket-priya'].forEach((name,_ni)=>{
+      const _load=()=>{
       new GLTFLoader().load('/static/models/'+name+'.glb',gltf=>{
         W3._npcTemplates[name]=gltf;
         const pend=W3._npcPending.filter(p=>
@@ -1775,14 +1796,16 @@ function buildWorld3D(){
           (p[1]==='mentor'?'mentor':p[1]==='woman'?'rocket-priya':'townsman')!==name);
         pend.forEach(p=>attachModelNPC(p[0],p[1],p[2],p[3],p[4]));
       },undefined,e=>console.warn(name+' model load failed',e));
+      };
+      if(_ni===0)_load();else W3.enqueueLoad(300+_ni*100,_load);
     });
   }
+  const _npcWP=new THREE.Vector3();
   function updateNPCModels(dt){
     for(const n of W3.npcMixers){
-      const wp=new THREE.Vector3();
-      n.parent.getWorldPosition(wp);
-      const d=Math.hypot(wp.x-w3x(W.player.x),wp.z-w3z(W.player.y));
-      if(d<48)n.mixer.update(dt); // LOD: freeze far NPCs
+      n.parent.getWorldPosition(_npcWP);
+      const dx=_npcWP.x-w3x(W.player.x),dz=_npcWP.z-w3z(W.player.y);
+      if(dx*dx+dz*dz<1156)n.mixer.update(dt); // LOD <34m
     }
   }
   W3.updateNPCModels=updateNPCModels;
@@ -1825,6 +1848,9 @@ function buildWorld3D(){
     const byName={};
     PROP_PLACEMENTS.forEach(pl=>{(byName[pl[0]]=byName[pl[0]]||[]).push(pl);});
     Object.keys(byName).forEach(name=>{
+      const _near=Math.min.apply(null,byName[name].map(pl=>
+        Math.hypot(pl[1]-420,pl[2]-860)));
+      W3.enqueueLoad(_near,()=>{
       new GLTFLoader().load('/static/models/'+name+'.glb',gltf=>{
         try{
           const tpl=gltf.scene;
@@ -1838,7 +1864,7 @@ function buildWorld3D(){
             m.rotation.y=pl[4];
             m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
               const ms=Array.isArray(o.material)?o.material:[o.material];
-              ms.forEach(mm=>{if(!mm)return;if(mm.map)mm.map.anisotropy=16;
+              ms.forEach(mm=>{if(!mm)return;if(mm.map)mm.map.anisotropy=8;
                 mm.envMapIntensity=0.18;
                 if(name==='bush-1')mm.color.setHex(0x2c4630);
                 if(name==='serpent-statue')mm.color.setHex(0x8a7a5e);
@@ -1849,10 +1875,11 @@ function buildWorld3D(){
                 if(name.indexOf('palm')===0)mm.color.setHex(0x8fae8f);
                 if(name==='clay-pot-1'||name==='clay-pot-2')
                   mm.color.setHex(0x9a6a4a);});}});
-            scene.add(m);W3.propsLoaded++;
+            scene.add(m);W3.propsLoaded++;(W3.propObjs=W3.propObjs||[]).push(m);
           });
         }catch(e){console.warn('prop place failed',name,e);}
       },undefined,e=>console.warn('prop load failed',name,e));
+      });
     });
   }
 
@@ -1861,6 +1888,7 @@ function buildWorld3D(){
   // granite, lamp-lit. Procedural vimana remains behind/inside it.
   W3.templeLoaded=false;
   if(window.GLTFLoader){
+    W3.enqueueLoad(900,()=>{
     new GLTFLoader().load('/static/models/mint-brihadeeswara.glb',gltf=>{
       try{
         const m=gltf.scene;
@@ -1872,7 +1900,7 @@ function buildWorld3D(){
         m.rotation.y=Math.PI; // face south into courtyard
         m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
           const ms=Array.isArray(o.material)?o.material:[o.material];
-          ms.forEach(mm=>{if(mm){if(mm.map)mm.map.anisotropy=16;
+          ms.forEach(mm=>{if(mm){if(mm.map)mm.map.anisotropy=8;
             mm.color.setHex(0xc9a97e);mm.roughness=0.85;
             mm.envMapIntensity=0.35;}});}});
         scene.add(m);W3.templeLoaded=true;
@@ -1882,6 +1910,7 @@ function buildWorld3D(){
         rim.position.set(w3x(1150),30,w3z(90));scene.add(rim);
       }catch(e){console.warn('temple landmark failed',e);}
     },undefined,e=>console.warn('temple load failed',e));
+    });
   }
 
   // ---- CC0 animal models (see models/license.txt) ----
@@ -1898,6 +1927,9 @@ function buildWorld3D(){
     const byName={};
     ANIMAL_PLACEMENTS.forEach(pl=>{(byName[pl[0]]=byName[pl[0]]||[]).push(pl);});
     Object.keys(byName).forEach(name=>{
+      const _near=Math.min.apply(null,byName[name].map(pl=>
+        Math.hypot(pl[1]-420,pl[2]-860)));
+      W3.enqueueLoad(_near+200,()=>{
       new GLTFLoader().load('/static/models/'+name+'.glb',gltf=>{
         try{
           const bb=new THREE.Box3().setFromObject(gltf.scene);
@@ -1911,7 +1943,7 @@ function buildWorld3D(){
             holder.rotation.y=pl[4];
             m.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
               const ms=Array.isArray(o.material)?o.material:[o.material];
-              ms.forEach(mm=>{if(mm){if(mm.map)mm.map.anisotropy=16;
+              ms.forEach(mm=>{if(mm){if(mm.map)mm.map.anisotropy=8;
                 mm.envMapIntensity=0.15;
                 if(name.indexOf('elephant')===0)mm.color.setHex(0xcbb9a4);
                 if(name==='cat')mm.color.setHex(0xa8845e);
@@ -1932,10 +1964,15 @@ function buildWorld3D(){
           });
         }catch(e){console.warn('animal place failed',name,e);}
       },undefined,e=>console.warn('animal load failed',name,e));
+      });
     });
   }
   W3.updateAnimals=function(dt,t){
+    const ax=w3x(W.player.x),az=w3z(W.player.y);
     for(const a of W3.animalMixers){
+      const h=a.holder||a.sway;
+      if(h){const dx=h.position.x-ax,dz=h.position.z-az;
+        const far=dx*dx+dz*dz>3600;h.visible=!far;if(far)continue;}
       if(a.mixer)a.mixer.update(dt);
       if(a.sway){a.sway.rotation.z=Math.sin(t*0.7+a.ph)*0.018;
         a.sway.position.y=(a.baseY||0)+Math.abs(Math.sin(t*0.9+a.ph))*0.03;}
@@ -1949,8 +1986,12 @@ function buildWorld3D(){
   function npcFigure(seed){return dressNPC(seed,false);}
   W3.dressNPC=dressNPC;
   W3.rebuildMarkers=function(){
+    const _oldNPCs=new Set(W3.npcs.map(n=>n.g));
+    W3.npcMixers=W3.npcMixers.filter(n=>!_oldNPCs.has(n.parent));
+    W3.sprites=W3.sprites.filter(e=>!_oldNPCs.has(e.parent));
     while(W3.markerGroup.children.length){
       const c=W3.markerGroup.children.pop();
+      c.traverse(o=>{if(o.geometry&&o.geometry.dispose)o.geometry.dispose();});
       W3.markerGroup.remove(c);}
     W3.markers={};W3.npcs=[];
     if(!W.data)return;
@@ -2115,7 +2156,7 @@ function buildWorld3D(){
     wEl('qualityBtn').textContent=W3.quality==='high'?'HQ':'LQ';
     applyQuality();toast('🎨 Graphics: '+W3.quality.toUpperCase(),1600);});
   function applyQuality(){
-    const dpr=W3.quality==='high'?Math.min(devicePixelRatio||1,2):1; // HQ full-res (M-series)
+    const dpr=W3.quality==='high'?Math.min(devicePixelRatio||1,1.5):1; // HQ full-res (M-series)
     renderer.setPixelRatio(dpr);
     renderer.shadowMap.enabled=W3.quality==='high';
     W3.moon.castShadow=W3.quality==='high';
@@ -2236,7 +2277,7 @@ function frameWorld3D(dt,t){
   const cz=pz+Math.cos(W3.yaw)*Math.cos(W3.pitch)*camDist;
   const cy=1.7+Math.sin(W3.pitch)*camDist;
   const sway=W.reduced?0:Math.sin(t*0.9)*0.035;
-  W3.camera.position.lerp(new THREE.Vector3(cx+sway,Math.max(0.7,cy)+
+  W3.camera.position.lerp((W3._camV=W3._camV||new THREE.Vector3()).set(cx+sway,Math.max(0.7,cy)+
     (W.reduced?0:Math.sin(t*1.27)*0.025),cz),Math.min(1,dt*7));
   // concept framing: hero lower-centre, architecture towering above
   const lookX=px+Math.sin(W3.yaw+Math.PI/2)*0.55;
@@ -2258,6 +2299,9 @@ function frameWorld3D(dt,t){
     (W.reduced?0:Math.sin(t*1.7+n.ph)*0.03);
   // flames flicker (diya pools of light)
   for(const f of W3.flames){
+    if(f.x!==undefined&&(f.x-px)*(f.x-px)+(f.z-pz)*(f.z-pz)>1600){
+      if(f.g)f.g.visible=false;continue;}
+    if(f.g)f.g.visible=true;
     const fl=W.reduced?1:0.86+0.22*Math.sin(t*11+f.ph)+
       0.10*Math.sin(t*23+f.ph*2);
     f.fl.scale.set(0.55*f.s*fl,0.85*f.s*(2-fl)*0.92,1);
@@ -2283,7 +2327,7 @@ function frameWorld3D(dt,t){
   }
   // water: tank ripple + ocean waves + foam + glitter
   if(W3.oceanUniforms&&!W.reduced)W3.oceanUniforms.uTime.value=t;
-  if(!W.reduced){
+  if(!W.reduced&&((W3.frameNo=(W3.frameNo||0)+1)%2===0)){
     const tw=W3.tankWater.geometry.attributes.position;
     for(let i=0;i<tw.count;i++){
       tw.setZ(i,Math.sin(tw.getX(i)*1.6+t*2.2)*0.028+
@@ -2295,7 +2339,7 @@ function frameWorld3D(dt,t){
       op.setZ(i,Math.sin(bx*0.32+t*1.5)*0.22+
                 Math.cos(by*0.24+t*1.1)*0.18+
                 Math.sin((bx+by)*0.14+t*0.7)*0.14);}
-    op.needsUpdate=true;if((W3.frameNo=(W3.frameNo||0)+1)%3===0)W3.ocean.geometry.computeVertexNormals();
+    op.needsUpdate=true;if(W3.frameNo%6===0)W3.ocean.geometry.computeVertexNormals();
     W3.foam.position.x=w3x(2442)+Math.sin(t*0.9)*0.85;
     W3.foam.material.opacity=0.34+0.22*Math.sin(t*1.8);
     W3.glitter.material.opacity=0.55+0.4*Math.sin(t*3.7);
@@ -2338,9 +2382,17 @@ function frameWorld3D(dt,t){
       if(o.parts.tail)o.parts.tail.rotation.x=Math.sin(t*3.4+a.t)*0.3;
     }
   }
+  if((W3._cullT=(W3._cullT||0)+dt)>0.3){W3._cullT=0;
+    if(W3.propObjs)for(const m of W3.propObjs){
+      const dx=m.position.x-px,dz=m.position.z-pz;
+      m.visible=dx*dx+dz*dz<3600;} // props <60m (fog range)
+    for(const id in W3.markers){const mk=W3.markers[id];
+      const dx=mk.g.position.x-px,dz=mk.g.position.z-pz;
+      mk.g.visible=dx*dx+dz*dz<3600;}} // markers/NPCs <60m
   if(window.frameLively3D)frameLively3D(dt,t);
   if(W3.updateSprites)W3.updateSprites(dt,t);
   if(W3.updateNPCModels&&W3.charMode==='models')W3.updateNPCModels(dt);if(W3.updateAnimals)W3.updateAnimals(dt,t);
+  if(W3.pumpLoadQueue)W3.pumpLoadQueue(dt);
   frameGraphicsMax(dt,t);
   renderFrame3D(dt,t);
 }
@@ -2351,7 +2403,7 @@ function frameWorld3D(dt,t){
 // auto-degraded frames render direct (office-laptop safe).
 W3.post=null;W3.fpsEMA=60;W3.autoDegraded=false;W3.stats={};
 function buildPost(){
-  const rt=new THREE.WebGLRenderTarget(2,2,{samples:0});
+  const rt=new THREE.WebGLRenderTarget(2,2,{samples:4});
   const quadScene=new THREE.Scene();
   const quadCam=new THREE.OrthographicCamera(-1,1,1,-1,0,1);
   const mat=new THREE.ShaderMaterial({
@@ -2403,9 +2455,20 @@ function renderFrame3D(dt,t){
   const renderer=W3.renderer;
   // FPS guardrail: sustained low FPS auto-disables post (then shadows)
   if(dt>0&&dt<0.5)W3.fpsEMA=W3.fpsEMA*0.95+(1/dt)*0.05;
-  if(W3.quality==='high'&&!W3.autoDegraded&&W3.t>6&&W3.fpsEMA<24){
-    W3.autoDegraded=true;
-    toast('🎨 Auto quality: post-processing off to keep it smooth.',2600);}
+  W3.degradeTier=W3.degradeTier||0;
+  if(W3.quality==='high'&&W3.t>5&&W3.fpsEMA<28&&
+      W3.t-(W3._degradeAt||0)>4){
+    W3._degradeAt=W3.t;W3.degradeTier++;
+    if(W3.degradeTier===1){W3.autoDegraded=true;
+      toast('🎨 Auto quality: post-processing off to keep it smooth.',2600);}
+    else if(W3.degradeTier===2){
+      W3.renderer.setPixelRatio(1.15);
+      if(W3.moon&&W3.moon.shadow.map){W3.moon.shadow.map.dispose();
+        W3.moon.shadow.map=null;W3.moon.shadow.mapSize.set(1024,1024);}
+      if(W3.resize)W3.resize();
+      toast('🎨 Auto quality: resolution/shadows reduced.',2600);}
+    else if(W3.degradeTier===3&&W3.moon){W3.moon.castShadow=false;
+      toast('🎨 Auto quality: shadows off to keep it smooth.',2600);}}
   const usePost=W3.quality==='high'&&!W3.autoDegraded;
   if(usePost){
     if(!W3.post)buildPost();
@@ -2519,7 +2582,7 @@ function buildGraphicsMax(){
     dummy.updateMatrix();parapet.setMatrixAt(qi++,dummy.matrix);
     if(qi<180){dummy.position.set(w3x(1068+i*11),1.05,w3z(592));
       dummy.updateMatrix();parapet.setMatrixAt(qi++,dummy.matrix);}}
-  parapet.count=qi;parapet.castShadow=true;scene.add(parapet);
+  parapet.count=qi;scene.add(parapet);
   // wet-sand sheen strip + extra foam lines at shoreline
   const wet=new THREE.Mesh(new THREE.PlaneGeometry(3.2,56),
     new THREE.MeshStandardMaterial({color:0x6e5836,roughness:0.18,
@@ -2537,11 +2600,10 @@ function buildGraphicsMax(){
   // hero rim light + warm key that follows Chozhan (concept portrait light)
   W3.heroRim=new THREE.PointLight(0xffc478,0.42,9,1.9);
   scene.add(W3.heroRim);
-  W3.heroMoonRim=new THREE.PointLight(0x8fb0ff,0.35,11,1.9);
-  scene.add(W3.heroMoonRim);
+  W3.heroMoonRim=null; // dropped: point-light budget (was 30 total)
   // pooled nearest-lamp lights (budget: 10 HQ, repositioned to closest diyas)
   W3.poolLights=[];
-  for(let i=0;i<10;i++){
+  for(let i=0;i<4;i++){
     const pl=new THREE.PointLight(0xffa845,0.85,13,1.85);
     scene.add(pl);W3.poolLights.push(pl);}
   W3.poolSpots=poolSpots;
@@ -2641,7 +2703,7 @@ function buildGraphicsMax(){
     dummy.rotation.set(Math.random()*3,Math.random()*3,Math.random()*3);
     const sc=0.35+Math.random()*0.9;dummy.scale.set(sc,sc*0.55,sc);
     dummy.updateMatrix();stones.setMatrixAt(i,dummy.matrix);}
-  stones.castShadow=true;scene.add(stones);
+  scene.add(stones);
   // clay pots along paths (instanced lathe-ish cylinders)
   const potGeo=new THREE.CylinderGeometry(0.20,0.30,0.52,10);
   const potMat=new THREE.MeshStandardMaterial({color:0x452818,
@@ -2653,10 +2715,10 @@ function buildGraphicsMax(){
     dummy.position.set(w3x(bx),0.26,w3z(by));
     dummy.rotation.set(0,Math.random()*6.28,0);dummy.scale.set(1,1,1);
     dummy.updateMatrix();pots.setMatrixAt(i,dummy.matrix);}
-  pots.castShadow=true;scene.add(pots);
+  scene.add(pots);
   // stronger hero/NPC rim separation from background
   if(W3.heroRim){W3.heroRim.intensity=0.32;W3.heroRim.distance=12;}
-  if(W3.heroMoonRim){W3.heroMoonRim.intensity=0.22;W3.heroMoonRim.distance=14;}
+  
 }
 function frameGraphicsMax(dt,t){
   if(!W3.gfxBuilt){buildGraphicsMax();return;}
@@ -2673,13 +2735,12 @@ function frameGraphicsMax(dt,t){
     W3.moonSpr.material.opacity=0.92+Math.sin(t*0.7)*0.08;}
   if(W3.heroRim){
     const back=W3.heading+Math.PI;
-    W3.heroRim.position.set(px+Math.sin(back)*2.6,2.6,pz+Math.cos(back)*2.6);
-    W3.heroMoonRim.position.set(px-Math.sin(back)*3.4,3.6,
-      pz-Math.cos(back)*3.4);}
-  if(W3.poolLights&&W3.poolSpots){
+    W3.heroRim.position.set(px+Math.sin(back)*2.6,2.6,pz+Math.cos(back)*2.6);}
+  if(W3.poolLights&&W3.poolSpots&&
+      (W3._poolT=(W3._poolT||0)+dt)>0.3){W3._poolT=0;
     const sorted=W3.poolSpots
       .map(([x,y])=>[(x-W.player.x)**2+(y-W.player.y)**2,x,y])
-      .sort((a,b)=>a[0]-b[0]).slice(0,6);
+      .sort((a,b)=>a[0]-b[0]).slice(0,4);
     W3.poolLights.forEach((pl,i)=>{
       const s=sorted[i];if(!s)return;
       pl.position.set(w3x(s[1]),1.15,w3z(s[2]));
@@ -3077,6 +3138,8 @@ function frameLively3D(dt,t){
     if(f.f>=1){f.f=0;f.seg=(f.seg+1)%f.path.length;}
     const a=f.path[f.seg],b=f.path[(f.seg+1)%f.path.length];
     const x=a[0]+(b[0]-a[0])*f.f,y=a[1]+(b[1]-a[1])*f.f;
+    f.g.visible=(x-px)*(x-px)+(y-py)*(y-py)<2250000; // <60m
+    if(!f.g.visible)continue;
     f.g.position.set(w3x(x),W.reduced?0:Math.abs(Math.sin(t*6+f.line))*0.045,w3z(y));
     f.g.rotation.y=Math.atan2(b[0]-a[0],b[1]-a[1]);
     if(f.g.userData.armL){
@@ -3086,7 +3149,7 @@ function frameLively3D(dt,t){
     f.chatT-=dt;
     if(near&&f.chatT<0){f.chatT=16+Math.random()*14;
       f.line=(f.line+1)%10;
-      const old=f.bub;f.g.remove(old);
+      const old=f.bub;f.g.remove(old);if(old.material.map)old.material.map.dispose();old.material.dispose();
       // rebuild bubble text (cheap, infrequent)
       const c=document.createElement('canvas');c.width=512;c.height=112;
       const ctx=c.getContext('2d');
@@ -3106,6 +3169,8 @@ function frameLively3D(dt,t){
   for(const k of LIVELY.kids){
     const a=t*k.speed+k.ph;
     const x=k.cx+Math.cos(a)*k.r,y=k.cy+Math.sin(a)*k.r*0.7;
+    k.g.visible=(x-px)*(x-px)+(y-py)*(y-py)<2250000;
+    if(!k.g.visible)continue;
     k.g.position.set(w3x(x),Math.abs(Math.sin(t*9+k.ph))*0.09,w3z(y));
     k.g.rotation.y=Math.atan2(-Math.sin(a),Math.cos(a)*0.7)+Math.PI/2;
   }
