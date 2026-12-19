@@ -394,6 +394,84 @@ QUESTS = {
 }
 
 
+# Classical-flavoured Tamil dialogue (primary) + English subtitle.
+# Technical terms stay precise in the English subtitle/glossary.
+TAMIL_ZONES = {
+    "mandapam": ("பெருவுடையார் கோயில் — உள் மண்டபம்",
+                 "Periya Koil — Inner Mandapam"),
+    "courtyard": ("கோயில் முற்றமும் திருக்குளமும்",
+                  "Temple Courtyard & Tank"),
+    "plaza": ("கோபுர வாயிலுக்கு வெளியே — விமானக் காட்சி",
+              "Outside the Gopuram — Temple Vista"),
+    "beach": ("கோயிலுக்கு அப்பால் உள்ள கடற்கரை",
+              "The Beach Beyond the Temple"),
+}
+TAMIL_GREETINGS = {
+    "Sanctum Lamp-Keeper": ("வணக்கம் அரசே! முதல் விளக்கினை ஏற்றுவீராக.",
+                            "Welcome, Majesty! Light the first lamp."),
+    "Ledger Keeper": ("அரசே, கணக்கு என்றும் இருபுறமும் சமமாய் நிற்கும்.",
+                      "Majesty, the ledger always stands balanced on both sides."),
+    "Two Rivers Scribe": ("இரு நதிகள், இரு உண்மைகள்; கலக்காது காப்போம்.",
+                          "Two rivers, two truths; we keep them unmixed."),
+    "Reconciliation Detective": ("இரு சுவடிகளை ஒப்பிட்டு உண்மையைக் காண்போம் அரசே.",
+                                 "Let us compare the two scrolls and find the truth, Majesty."),
+    "Treasury Counter Clerk": ("சேர்ந்த பொன் வீடு திரும்பும் நேரம் வந்தது அரசே.",
+                               "The time has come for settled gold to return home, Majesty."),
+    "Token Shrine Keeper": ("ஒரு முத்திரை, ஒரு கட்டணம்; மீண்டும் காட்டினும் மீண்டும் வாங்கோம்.",
+                            "One seal, one charge; shown again, never charged again."),
+    "Storm Caller": ("பத்து முறை கதவு தட்டினும் ஒரு வாயிலே திறக்கும் அரசே.",
+                     "Knock ten times, yet only one door shall open, Majesty."),
+    "Provider A Shrine": ("ஒரு வழி அடைபட்டால் மறுவழி உண்டு அரசே.",
+                          "If one road is blocked, another road exists, Majesty."),
+    "Breaker Shrine": ("வெள்ளம் பெருகின் வழியை மூடி, ஒரு தூதனை அனுப்புவோம்.",
+                       "When the flood rises we close the path and send one scout."),
+    "Mist Shrine Oracle": ("மூடுபனியில் மறைந்தது உண்மையும் அல்ல, பொய்யும் அல்ல அரசே.",
+                           "What vanished in mist is neither truth nor falsehood, Majesty."),
+    "Tank Letter-Keeper": ("ஒரே கடிதம் இருமுறை வந்தாலும் செயல் ஒருமுறையே.",
+                           "Even if the same letter arrives twice, the deed happens once."),
+    "Gate Queue Marshal": ("வரிசை குறையின் மனம் அமைதி கொள்ளும் அரசே.",
+                           "When the queue shortens, the heart finds peace, Majesty."),
+    "Dead-Letter Shrine": ("நச்சுக் கடிதத்தைத் தனித்து வைத்து வரிசையைக் காப்போம்.",
+                           "We quarantine the poison letter and protect the queue."),
+    "Cache Shrine": ("குடம் உடைந்தாலும் குளம் உண்டு அரசே.",
+                     "Even if the pot breaks, the tank remains, Majesty."),
+    "Replay Sage": ("நேற்றைய பேரிடரை அதே விதையில் மீண்டும் நடத்துவோம்.",
+                    "We replay yesterday's disaster from the same seed."),
+    "Lighthouse Keeper": ("அலை பெருகினும் கலங்கரை விளக்கம் வழி காட்டும் அரசே.",
+                          "Though waves rise, the lighthouse shows the way, Majesty."),
+    "Replica Boatman": ("மூன்று படகுகள், மூன்று நேரங்கள்; உண்மை வந்து சேரும்.",
+                        "Three boats, three timings; truth will arrive."),
+    "Lighthouse Council": ("ஐவர் கூடினும் ஒரு விளக்கிற்கு ஒரு காவலனே.",
+                           "Though five gather, one lamp has one keeper."),
+    "Broken Bridge Warden": ("பாலம் உடைந்தது அரசே; தேர்வு உங்களுடையது.",
+                             "The bridge is broken, Majesty; the choice is yours."),
+    "🌙 The Night Mentor": ("வணக்கம் அரசே. இரவு நமக்கு ஆசான்; கேளுங்கள், விடை காண்போம்.",
+                            "Welcome, Majesty. The night is our teacher; ask, and we shall find the answer."),
+}
+TAMIL_LINES = {
+    "chozhanQuestComplete": ("சோழ நாடு வாழ்க! செயல் நிறைவேறியது.",
+                             "Long live the Chola land! The deed is done."),
+    "chozhanFaint": ("ஓய்வு கொள்வோம்... விளக்குகள் நம்மை வீடு சேர்க்கும்.",
+                     "Let us rest... the lamps will carry us home."),
+    "chozhanHeal": ("நன்றி விளக்கே, வலிமை மீண்டது.",
+                    "Thank you, lamp; strength has returned."),
+    "chozhanWelcome": ("தஞ்சை பெருவுடையார் கோயில் நம் கையில் ஒளிரட்டும்.",
+                       "May Thanjavur's Periya Koil shine in our hands."),
+    "mentorHint": ("கேளுங்கள் அரசே, சிந்தனையே வழி.",
+                   "Listen, Majesty; reflection is the way."),
+}
+TAMIL_CHATTER = [
+    ("ஒரு முத்திரை, ஒரு கட்டணம்!", "One seal, one charge!"),
+    ("மூடுபனி என்பது தோல்வி அல்ல!", "Mist is not failure!"),
+    ("கணக்கு சமமாய் நிற்கட்டும்!", "May the ledger balance!"),
+    ("வரிசை குறைகிறது, மகிழ்ச்சி!", "The queue shortens, joy!"),
+    ("விளக்குகள் எரிகின்றன, வழி தெளிகிறது!", "Lamps burn, the path clears!"),
+    ("சோழ நாடு வாழ்க!", "Long live the Chola land!"),
+    ("பெருவுடையார் அருள் புரிக!", "May Periya Koil bless us!"),
+    ("கடல் அலை பாடுகிறது!", "The sea waves are singing!"),
+]
+
+
 def encounters():
     items = []
     for mission in MISSIONS:
@@ -445,6 +523,9 @@ def validate_world():
                 raise ValueError(f"quest {mission_id} check term unknown")
             if not (0 <= check["correct"] < len(check["options"])):
                 raise ValueError(f"quest {mission_id} check answer invalid")
+    for giver, (ta, en) in TAMIL_GREETINGS.items():
+        if not any("\u0b80" <= ch <= "\u0bff" for ch in ta) or not en:
+            raise ValueError(f"Tamil greeting invalid for {giver}")
     for lamp in LAMPS:
         if lamp["zone"] not in ZONE_BY_ID:
             raise ValueError("lamp in unknown zone")
@@ -468,6 +549,10 @@ def world_state(store, merchant):
     items = []
     for enc in encounters():
         item = dict(enc)
+        greet = TAMIL_GREETINGS.get(enc.get("giver")) or \
+            TAMIL_GREETINGS.get(enc.get("title"))
+        if greet:
+            item["tamil"], item["tamilEn"] = greet
         if enc["kind"] == "mission":
             m = missions[enc["ref"]]
             item.update({"status": m["status"], "xp": m["xp"],
@@ -492,7 +577,11 @@ def world_state(store, merchant):
     next_mission = next((m for m in profile["missions"]
                          if m["status"] == "available"), None)
     return {
-        "map": MAP, "zones": ZONES, "encounters": items,
+        "map": MAP,
+        "zones": [{**z, "tamil": TAMIL_ZONES[z["id"]][0],
+                   "tamilEn": TAMIL_ZONES[z["id"]][1]} for z in ZONES],
+        "tamilLines": TAMIL_LINES, "tamilChatter": TAMIL_CHATTER,
+        "encounters": items,
         "lamps": LAMPS, "quests": QUESTS,
         "profile": {"name": profile["name"], "totalXp": profile["totalXp"],
                     "rank": profile["rank"],

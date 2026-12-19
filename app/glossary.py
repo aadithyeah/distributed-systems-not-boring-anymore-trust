@@ -459,6 +459,107 @@ TERMS = [
     ["reliability"]),
 ]
 
+# --- Interactive glossary enrichment (additive; API backward compatible) ---
+# Core concepts get a hand-written story scene, trap, micro-quiz and a
+# hands-on widget; every other term gets a story framing + trap derived
+# from its analogy/example so nothing reads as bare text.
+WIDGETS = {
+    "idempotency": "tap-pay", "unknown-vs-failed": "unknown-timeline",
+    "timeout": "unknown-timeline", "circuit-breaker": "breaker",
+    "retry": "backoff", "backoff": "backoff",
+    "lag": "queue", "dlq": "queue", "at-least-once": "queue",
+    "double-entry": "ledger-scale", "ledger": "ledger-scale",
+    "trial-balance": "ledger-scale", "cap-theorem": "cap-toggle",
+    "cache": "cache-ttl", "ttl": "cache-ttl",
+    "fallback": "reroute", "provider-routing": "reroute",
+    "reconciliation": "recon-match", "discrepancy": "recon-match",
+}
+_CORE = {
+ "idempotency": (
+   "Festival night. A pilgrim taps 'pay' — the network swallows the reply, so his app taps again. And again. Five taps, one offering. Without idempotency the temple treasury would charge him five times for one lamp.",
+   "Trap: thinking idempotency means 'never retry'. It means the opposite — retries become SAFE because the server recognises the same key and returns the original result instead of charging again.",
+   "Same Idempotency-Key + same payload sent 5 times. How many charges?",
+   ["5 charges", "1 charge, 4 replays", "An error on tap 2"], 1),
+ "unknown-vs-failed": (
+   "The messenger took the coins and vanished into mist beyond the gopuram. Did he deliver them? Nobody saw. The court cannot declare him a thief (FAILED) nor the delivery done (SUCCEEDED) — the honest state is UNKNOWN.",
+   "Trap: treating a timeout as FAILED and retrying via another provider. If the first provider actually took the money, you just charged the customer twice.",
+   "A payment times out. Safest next move?",
+   ["Retry via Provider B", "Mark FAILED, refund", "Park in UNKNOWN, resolve from evidence"], 2),
+ "circuit-breaker": (
+   "The east corridor floods. Guards keep sending pilgrims in, each one wading back soaked and slow. A wise marshal closes the corridor, reroutes everyone, and later sends ONE scout to check the water.",
+   "Trap: a breaker that never half-opens. Without a trial request, a recovered provider stays exiled forever; with a flood of trials, it drowns again instantly.",
+   "Breaker is OPEN and the reset timer ends. What happens?",
+   ["All traffic returns at once", "One HALF_OPEN trial decides", "Breaker deletes the provider"], 1),
+ "double-entry": (
+   "The Ledger Keeper writes every coin twice: once where it left, once where it arrived. At night he adds both columns. If they differ by even one paisa, nobody sleeps until the missing line is found.",
+   "Trap: storing a single 'balance' number and updating it. A crash mid-update silently corrupts it; derived balances from entries can always be re-added and audited.",
+   "Payment of 4999 settles. Ledger entries?",
+   ["One entry: +4999", "Debit clearing 4999, credit payable 4999", "No entries until payout"], 1),
+ "cap-theorem": (
+   "The bridge between two temple towns collapses mid-festival. Both sides still receive offerings. Each side must choose: refuse offerings until the bridge is back (consistency) or accept and reconcile the two ledgers later (availability).",
+   "Trap: 'we choose all three: C, A and P.' During a partition that is mathematically impossible — P is forced on you by the network; the real choice is C vs A.",
+   "Network splits. A CP system on the minority side…",
+   ["Accepts writes happily", "Refuses writes to stay consistent", "Deletes its data"], 1),
+ "cache": (
+   "A water pot by the door saves a walk to the tank — until the pot is empty, stale, or smashed. The tank remains the truth; the pot is only a shortcut.",
+   "Trap: treating the cache as the source of truth. If payments stop when the cache dies, your 'optimisation' was a hidden dependency.",
+   "Cache dies mid-checkout. Correct behaviour?",
+   ["Payments halt", "Degrade to DB reads, payments continue", "Serve invented data"], 1),
+ "fallback": (
+   "Provider A's shrine goes dark before your payment is even accepted. The gatekeeper walks you to Provider B's shrine — safe, because A provably took nothing.",
+   "Trap: falling back after a TIMEOUT. Then A may have taken the money, and B taking it again is a double charge. Fallback is only safe on provable non-acceptance.",
+   "Fallback to B is safe when…",
+   ["A timed out", "A was down before accepting", "B is faster"], 1),
+ "reconciliation": (
+   "Two scribes, two scrolls: yours and the provider's. Nightly they sit lamp-to-lamp matching line by line. Every mismatch is a red thread — evidence to investigate, never auto-erased.",
+   "Trap: auto-fixing discrepancies silently. A mismatch can mean lost money, double money or fraud; proposed resolutions are applied explicitly, exactly once.",
+   "Provider report shows a payment you marked UNKNOWN as SUCCEEDED. You…",
+   ["Ignore it", "Propose resolution, apply explicitly once", "Delete your record"], 1),
+ "lag": (
+   "Pilgrims (events) queue at the gopuram gate while the marshal (consumer) stamps passes. Lag is simply how long the queue is — and a growing queue is the first smoke of an incident.",
+   "Trap: calling lag 'just a cosmetic number'. Rising lag + DLQ depth + UNKNOWN count are the golden signals that something is breaking right now.",
+   "Lag keeps growing while payments succeed. Meaning?",
+   ["All healthy", "Consumers can't keep up — investigate", "Delete the queue"], 1),
+ "retry": (
+   "Knock on a door that never opened: knock again, fine. Hand over coins, hear nothing, knock again with more coins: madness. Retries need proof the first try never landed — or idempotency.",
+   "Trap: retrying everything, including declines and UNKNOWNs. A decline is a definitive answer; an UNKNOWN might already be paid.",
+   "PayFlow retries only…",
+   ["Declines", "UNKNOWN timeouts", "Connection errors (provably not accepted)"], 2),
+}
+_RELATED = {
+ "idempotency": ["retry", "concurrency", "unknown-vs-failed"],
+ "unknown-vs-failed": ["timeout", "reconciliation", "fallback"],
+ "circuit-breaker": ["fallback", "provider-routing", "retry"],
+ "double-entry": ["ledger", "trial-balance", "settlement"],
+ "cap-theorem": ["consistency", "availability", "partition"],
+ "cache": ["ttl", "graceful-degradation", "consistency"],
+ "fallback": ["circuit-breaker", "provider-routing", "unknown-vs-failed"],
+ "reconciliation": ["discrepancy", "unknown-vs-failed", "settlement"],
+ "lag": ["dlq", "consumer", "offset"],
+ "retry": ["backoff", "idempotency", "timeout"],
+}
+for _term in TERMS:
+    _core = _CORE.get(_term["id"])
+    if _core:
+        _term["story"], _term["misconception"] = _core[0], _core[1]
+        _term["quiz"] = {"question": _core[2], "options": _core[3],
+                         "correct": _core[4]}
+    else:
+        _term["story"] = ("Picture it in the temple city: " +
+                          _term["analogy"])
+        _term["misconception"] = (
+            "Trap: memorising the definition without the failure it "
+            "prevents. In PayFlow: " + _term["example"])
+        _term["quiz"] = {
+            "question": "Which line best captures " + _term["term"] + "?",
+            "options": [_term["eli5"],
+                        "It only matters at huge scale, never in a lab.",
+                        "It is a frontend styling choice."],
+            "correct": 0}
+    _term["widget"] = WIDGETS.get(_term["id"], "flip-quiz")
+    _term["related"] = [r for r in _RELATED.get(_term["id"], [])
+                        if r in {t["id"] for t in TERMS}]
+
 BY_ID = {t["id"]: t for t in TERMS}
 _ALIAS = {}
 for _term in TERMS:
@@ -475,9 +576,14 @@ def validate_glossary(terms=TERMS, modules=MODULES):
     if len(ids) != len(set(ids)):
         raise ValueError("duplicate glossary term id")
     for term in terms:
-        for field in ("term", "eli5", "example", "analogy", "seeInWorld"):
+        for field in ("term", "eli5", "example", "analogy", "seeInWorld",
+                      "story", "misconception", "widget"):
             if not str(term.get(field, "")).strip():
                 raise ValueError(f"glossary term {term['id']} missing {field}")
+        quiz = term.get("quiz") or {}
+        if not quiz.get("question") or not (
+                0 <= quiz.get("correct", -1) < len(quiz.get("options", []))):
+            raise ValueError(f"glossary term {term['id']} quiz invalid")
         if not term["modules"]:
             raise ValueError(f"glossary term {term['id']} has no modules")
     covered_modules = {m for t in terms for m in t["modules"]}

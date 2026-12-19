@@ -19,3 +19,6 @@ __pycache__/
 .DS_Store
 .idea/
 .vscode/
+
+# Voice clips ship as clips.b64.json (UTF-8 push tooling); mp3s are local recordings
+app/static/voice/*.mp3

@@ -3,6 +3,20 @@
 All notable changes to the PayFlow Distributed Systems Lab.
 Format loosely follows Keep a Changelog; versions are PRD phases.
 
+## [3D World] — real 3D, lively exploration, Tamil voices (local, pending push)
+### Added
+- WebGL third-person Periya Koil (vendored Three.js r149 MIT,
+  same-origin/offline, procedural everything), 2D fallback toggle,
+  orbit/zoom camera with collision, quality toggle.
+- Exploration layer: agraharam/market, banyan, well, pier, secret
+  garden, old shrine, lore stones, 12 hidden golden lamps, vistas,
+  townsfolk/children/elephant/cows/dogs/birds/fish, dynamic events,
+  photo mode, playful micro-interactions + petal celebrations.
+- Interactive glossary: story/misconception/quiz/widget per term,
+  manuscript tabs, 10 hands-on widgets, mastered stamps.
+- Classical Tamil dialogue + subtitles + pre-generated voice clips (no TTS) with
+  language/voice toggles (ADR 0010). 182 tests passing.
+
 ## [Final verification] — all phases complete locally (pending push)
 - Criterion-by-criterion audit vs the PRD in docs/VERIFICATION.md:
   45/49 acceptance criteria met, 3 partial (rule-based mentor not

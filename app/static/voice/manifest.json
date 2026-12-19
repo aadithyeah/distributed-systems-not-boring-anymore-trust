@@ -1,0 +1,222 @@
+{
+  "_comment": "Pre-generated Tamil voice clips. Recipe: FIRST sample voice exactly as-is (deep husky Tamil masculine, speed ~88, NO pitch shift/bass/echo). Drop <line-id>.mp3 files in this folder; missing clip = Tamil text + English subtitle only. No TTS anywhere.",
+  "voiceRecipe": "deep husky Tamil masculine, speed ~88, unprocessed (chozhan-voice-sample.mp3)",
+  "lines": {
+    "greet-first-light-payment": {
+      "file": "greet-first-light-payment.mp3",
+      "character": "priest",
+      "tamil": "வணக்கம் அரசே! முதல் விளக்கினை ஏற்றுவீராக.",
+      "english": "Welcome, Majesty! Light the first lamp."
+    },
+    "greet-idempotent-replay": {
+      "file": "greet-idempotent-replay.mp3",
+      "character": "priest",
+      "tamil": "ஒரு முத்திரை, ஒரு கட்டணம்; மீண்டும் காட்டினும் மீண்டும் வாங்கோம்.",
+      "english": "One seal, one charge; shown again, never charged again."
+    },
+    "greet-provider-fallback": {
+      "file": "greet-provider-fallback.mp3",
+      "character": "merchant",
+      "tamil": "ஒரு வழி அடைபட்டால் மறுவழி உண்டு அரசே.",
+      "english": "If one road is blocked, another road exists, Majesty."
+    },
+    "greet-unknown-resolution": {
+      "file": "greet-unknown-resolution.mp3",
+      "character": "priest",
+      "tamil": "மூடுபனியில் மறைந்தது உண்மையும் அல்ல, பொய்யும் அல்ல அரசே.",
+      "english": "What vanished in mist is neither truth nor falsehood, Majesty."
+    },
+    "greet-ledger-balanced-settlement": {
+      "file": "greet-ledger-balanced-settlement.mp3",
+      "character": "priest",
+      "tamil": "அரசே, கணக்கு என்றும் இருபுறமும் சமமாய் நிற்கும்.",
+      "english": "Majesty, the ledger always stands balanced on both sides."
+    },
+    "greet-breaker-trip-recover": {
+      "file": "greet-breaker-trip-recover.mp3",
+      "character": "merchant",
+      "tamil": "வெள்ளம் பெருகின் வழியை மூடி, ஒரு தூதனை அனுப்புவோம்.",
+      "english": "When the flood rises we close the path and send one scout."
+    },
+    "greet-duplicate-delivery-absorbed": {
+      "file": "greet-duplicate-delivery-absorbed.mp3",
+      "character": "priest",
+      "tamil": "ஒரே கடிதம் இருமுறை வந்தாலும் செயல் ஒருமுறையே.",
+      "english": "Even if the same letter arrives twice, the deed happens once."
+    },
+    "greet-dlq-poison-handled": {
+      "file": "greet-dlq-poison-handled.mp3",
+      "character": "merchant",
+      "tamil": "நச்சுக் கடிதத்தைத் தனித்து வைத்து வரிசையைக் காப்போம்.",
+      "english": "We quarantine the poison letter and protect the queue."
+    },
+    "greet-cache-outage-degradation": {
+      "file": "greet-cache-outage-degradation.mp3",
+      "character": "merchant",
+      "tamil": "குடம் உடைந்தாலும் குளம் உண்டு அரசே.",
+      "english": "Even if the pot breaks, the tank remains, Majesty."
+    },
+    "greet-chaos-replay-equal": {
+      "file": "greet-chaos-replay-equal.mp3",
+      "character": "priest",
+      "tamil": "நேற்றைய பேரிடரை அதே விதையில் மீண்டும் நடத்துவோம்.",
+      "english": "We replay yesterday's disaster from the same seed."
+    },
+    "greet-traffic-spike-survival": {
+      "file": "greet-traffic-spike-survival.mp3",
+      "character": "priest",
+      "tamil": "அலை பெருகினும் கலங்கரை விளக்கம் வழி காட்டும் அரசே.",
+      "english": "Though waves rise, the lighthouse shows the way, Majesty."
+    },
+    "greet-concurrent-duplicate-storm": {
+      "file": "greet-concurrent-duplicate-storm.mp3",
+      "character": "merchant",
+      "tamil": "பத்து முறை கதவு தட்டினும் ஒரு வாயிலே திறக்கும் அரசே.",
+      "english": "Knock ten times, yet only one door shall open, Majesty."
+    },
+    "greet-consumer-lag-zero": {
+      "file": "greet-consumer-lag-zero.mp3",
+      "character": "merchant",
+      "tamil": "வரிசை குறையின் மனம் அமைதி கொள்ளும் அரசே.",
+      "english": "When the queue shortens, the heart finds peace, Majesty."
+    },
+    "greet-multi-currency-settlement": {
+      "file": "greet-multi-currency-settlement.mp3",
+      "character": "merchant",
+      "tamil": "இரு நதிகள், இரு உண்மைகள்; கலக்காது காப்போம்.",
+      "english": "Two rivers, two truths; we keep them unmixed."
+    },
+    "greet-reconciliation-detective": {
+      "file": "greet-reconciliation-detective.mp3",
+      "character": "merchant",
+      "tamil": "இரு சுவடிகளை ஒப்பிட்டு உண்மையைக் காண்போம் அரசே.",
+      "english": "Let us compare the two scrolls and find the truth, Majesty."
+    },
+    "greet-first-payout": {
+      "file": "greet-first-payout.mp3",
+      "character": "merchant",
+      "tamil": "சேர்ந்த பொன் வீடு திரும்பும் நேரம் வந்தது அரசே.",
+      "english": "The time has come for settled gold to return home, Majesty."
+    },
+    "greet-stale-read-survivor": {
+      "file": "greet-stale-read-survivor.mp3",
+      "character": "merchant",
+      "tamil": "மூன்று படகுகள், மூன்று நேரங்கள்; உண்மை வந்து சேரும்.",
+      "english": "Three boats, three timings; truth will arrive."
+    },
+    "greet-leader-election-keeper": {
+      "file": "greet-leader-election-keeper.mp3",
+      "character": "merchant",
+      "tamil": "ஐவர் கூடினும் ஒரு விளக்கிற்கு ஒரு காவலனே.",
+      "english": "Though five gather, one lamp has one keeper."
+    },
+    "greet-cap-partition-choice": {
+      "file": "greet-cap-partition-choice.mp3",
+      "character": "merchant",
+      "tamil": "பாலம் உடைந்தது அரசே; தேர்வு உங்களுடையது.",
+      "english": "The bridge is broken, Majesty; the choice is yours."
+    },
+    "greet-mentor": {
+      "file": "greet-mentor.mp3",
+      "character": "mentor",
+      "tamil": "வணக்கம் அரசே. இரவு நமக்கு ஆசான்; கேளுங்கள், விடை காண்போம்.",
+      "english": "Welcome, Majesty. The night is our teacher; ask, and we shall find the answer."
+    },
+    "zone-mandapam": {
+      "file": "zone-mandapam.mp3",
+      "character": "chozhan",
+      "tamil": "பெருவுடையார் கோயில் — உள் மண்டபம்",
+      "english": "Periya Koil — Inner Mandapam"
+    },
+    "zone-courtyard": {
+      "file": "zone-courtyard.mp3",
+      "character": "chozhan",
+      "tamil": "கோயில் முற்றமும் திருக்குளமும்",
+      "english": "Temple Courtyard & Tank"
+    },
+    "zone-plaza": {
+      "file": "zone-plaza.mp3",
+      "character": "chozhan",
+      "tamil": "கோபுர வாயிலுக்கு வெளியே — விமானக் காட்சி",
+      "english": "Outside the Gopuram — Temple Vista"
+    },
+    "zone-beach": {
+      "file": "zone-beach.mp3",
+      "character": "chozhan",
+      "tamil": "கோயிலுக்கு அப்பால் உள்ள கடற்கரை",
+      "english": "The Beach Beyond the Temple"
+    },
+    "chozhan-victory": {
+      "file": "chozhan-victory.mp3",
+      "character": "chozhan",
+      "tamil": "சோழ நாடு வாழ்க! செயல் நிறைவேறியது.",
+      "english": "Long live the Chola land! The deed is done."
+    },
+    "chozhan-faint": {
+      "file": "chozhan-faint.mp3",
+      "character": "chozhan",
+      "tamil": "ஓய்வு கொள்வோம்... விளக்குகள் நம்மை வீடு சேர்க்கும்.",
+      "english": "Let us rest... the lamps will carry us home."
+    },
+    "chozhan-heal": {
+      "file": "chozhan-heal.mp3",
+      "character": "chozhan",
+      "tamil": "நன்றி விளக்கே, வலிமை மீண்டது.",
+      "english": "Thank you, lamp; strength has returned."
+    },
+    "chozhan-welcome": {
+      "file": "chozhan-welcome.mp3",
+      "character": "chozhan",
+      "tamil": "தஞ்சை பெருவுடையார் கோயில் நம் கையில் ஒளிரட்டும்.",
+      "english": "May Thanjavur's Periya Koil shine in our hands."
+    },
+    "mentor-hint": {
+      "file": "mentor-hint.mp3",
+      "character": "mentor",
+      "tamil": "கேளுங்கள் அரசே, சிந்தனையே வழி.",
+      "english": "Listen, Majesty; reflection is the way."
+    },
+    "play-bell": {
+      "file": "play-bell.mp3",
+      "character": "chozhan",
+      "tamil": "மணி ஒலிக்கட்டும்!",
+      "english": "Let the bell ring!"
+    },
+    "play-elephant": {
+      "file": "play-elephant.mp3",
+      "character": "chozhan",
+      "tamil": "யானைக்கு வாழைப்பழம்!",
+      "english": "A banana for the elephant!"
+    },
+    "play-tank": {
+      "file": "play-tank.mp3",
+      "character": "chozhan",
+      "tamil": "குளத்தில் நீர் தெளிப்போம்!",
+      "english": "Splash in the tank!"
+    },
+    "play-diya": {
+      "file": "play-diya.mp3",
+      "character": "chozhan",
+      "tamil": "விளக்கு ஏற்றுவோம்!",
+      "english": "Light a lamp!"
+    },
+    "play-boatman": {
+      "file": "play-boatman.mp3",
+      "character": "chozhan",
+      "tamil": "அலை எப்போது வரும் படகோட்டியே?",
+      "english": "When does the tide come, boatman?"
+    },
+    "play-banyan": {
+      "file": "play-banyan.mp3",
+      "character": "chozhan",
+      "tamil": "ஆலமர நிழலில் அமர்வோம்.",
+      "english": "Rest in the banyan shade."
+    },
+    "play-drum": {
+      "file": "play-drum.mp3",
+      "character": "chozhan",
+      "tamil": "முரசு கொட்டுவோம்!",
+      "english": "Beat the drum!"
+    }
+  }
+}

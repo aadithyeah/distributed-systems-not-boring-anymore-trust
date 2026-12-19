@@ -16,6 +16,7 @@ beach, quests/encounters over the real APIs, F-key glossary, minimap,
 generated WebAudio ambience, ambient animals and healing diya lamps.
 """
 from .world_ui import WORLD_CSS, WORLD_HTML, WORLD_JS
+from .world3d_ui import WORLD3D_CSS, WORLD3D_HTML, WORLD3D_JS
 
 HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -164,6 +165,7 @@ HTML = """<!doctype html>
   *,*::before,*::after{animation:none!important;transition:none!important}
   html{scroll-behavior:auto}}
 %%WORLD_CSS%%
+%%WORLD3D_CSS%%
 </style></head><body>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <h1>🌌 PayFlow — Distributed Systems Lab</h1>
@@ -987,9 +989,13 @@ async function simReset(){
     renderReplication(d.replication); }
 }
 %%WORLD_JS%%
+%%WORLD3D_JS%%
 </script></body></html>
 """
 
 HTML = (HTML.replace("%%WORLD_CSS%%", WORLD_CSS)
+            .replace("%%WORLD3D_CSS%%", WORLD3D_CSS)
             .replace("%%WORLD_HTML%%", WORLD_HTML)
-            .replace("%%WORLD_JS%%", WORLD_JS))
+            .replace("%%WORLD3D_HTML%%", WORLD3D_HTML)
+            .replace("%%WORLD_JS%%", WORLD_JS)
+            .replace("%%WORLD3D_JS%%", WORLD3D_JS))

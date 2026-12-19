@@ -25,7 +25,7 @@ encounters, F-key glossary) and **Release 7** (hardening: Docker,
 CI, security tests, load script, observability, rate limiting,
 replication/consensus simulators, runbooks) are implemented, followed
 by an **adversarial audit** (ADR 0009) that probed/fuzzed every
-subsystem and fixed what it broke — 173 tests passing. **All phases
+subsystem and fixed what it broke — 182 tests passing. **All phases
 are complete locally** (GitHub `main` currently carries through
 Release 6; the World, Release 7, audit and final verification are
 queued for the owner's push approval). Criterion-by-criterion
@@ -144,6 +144,30 @@ Implemented and tested:
   panels is clickable; Esc closes. Full mapping:
   [docs/CURRICULUM_MAP.md](docs/CURRICULUM_MAP.md); design:
   [ADR 0007](docs/adr/0007-free-roam-world-and-glossary.md)
+- **🌌 Real 3D mode (default, 2D toggle kept):** WebGL third-person
+  Periya Koil built with vendored Three.js (r149, MIT, served
+  same-origin — still zero-install/offline; all geometry/textures
+  procedural). Drag to orbit, wheel zoom, HQ/LQ quality toggle.
+  Tiered vimana + gopuram, pillared mandapam with golden sanctum,
+  Nandi + tank, beach/ocean/lighthouse, Van Gogh swirling sky +
+  crescent moon, articulated Chozhan (gold mukut, red sash, white
+  dhoti). **Lots to explore:** agraharam lane + market stalls, banyan,
+  well, gardens, pier, secret garden, old shrine, lore stones,
+  12 hidden golden lamps to find, vista discoveries, townsfolk with
+  chatter, children, temple elephant, cows/dogs, bird flock, jumping
+  fish, string lights, meteor events, photo mode (**C**). Playful
+  micro-interactions everywhere: ring the bell, feed the elephant,
+  splash the tank, light a diya, drum rhythm game, petal confetti.
+- **🗣️ Tamil voices:** NPCs and Chozhan speak classical-flavoured
+  Tamil (Tamil script) with English subtitles — toggle
+  த+EN / தமிழ் / EN. Voice is pre-generated clips (`app/static/voice/`, manifest-mapped;
+  no TTS) — missing clips show text + subtitles only. M mutes voice too.
+- **🎮 Interactive glossary:** press **F** — palm-leaf manuscript with
+  Story | ELI5 | Example | Try it | Quiz tabs, Mentor bubble,
+  hands-on widgets (tap-pay idempotency, breaker, CAP toggle, ledger
+  scale, queue/DLQ…), flip-cards, micro-quizzes and 🏅 mastered
+  stamps. Nothing is a wall of text. Design:
+  [ADR 0010](docs/adr/0010-3d-world-interactive-glossary-tamil-voices.md)
 - **Replication + consensus simulators (Release 7):** deterministic,
   tick-based teaching models, labelled `simulated: true` in every
   response — *not* Raft, *not* a real replicated database. Replica

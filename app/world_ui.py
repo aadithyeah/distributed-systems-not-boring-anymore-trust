@@ -18,8 +18,8 @@ WORLD_CSS = r"""
   outline:none;touch-action:none}
  #worldCanvas:focus-visible{outline:3px solid var(--star-bright);
   outline-offset:-3px}
- #minimap{position:absolute;top:10px;right:10px;width:172px;height:118px;
-  border-radius:14px;border:2px solid rgba(246,196,83,.65);
+ #minimap{position:absolute;top:10px;right:10px;width:158px;height:158px;
+  border-radius:50%;border:2px solid rgba(246,196,83,.65);
   background:rgba(7,11,36,.78);cursor:pointer;z-index:6}
  #worldHud{position:absolute;top:10px;left:10px;z-index:6;max-width:min(340px,62vw);
   background:rgba(7,11,36,.72);border:1px solid var(--glass-border);
@@ -64,10 +64,46 @@ WORLD_CSS = r"""
  #glossaryPopup h3{font-family:var(--font-display);color:var(--star-bright);
   margin:.1rem 0 .6rem}
  #glossarySearch{width:min(420px,90%)}
- #glossaryList{display:flex;flex-wrap:wrap;gap:.3rem;margin:.6rem 0}
+ #glossaryList{display:flex;flex-wrap:wrap;gap:.3rem;margin:.6rem 0;
+  max-height:104px;overflow:auto;padding-right:.3rem}
  #glossaryList button{background:rgba(39,52,139,.8);color:var(--ink);
   box-shadow:none;font-size:.8rem;padding:.3rem .7rem}
  #glossaryDetail .layer{margin:.55rem 0}
+
+
+ .tamil-line{font-size:1.14rem;color:var(--moon);font-weight:700;margin:.35rem 0 .1rem}
+ .tamil-en{color:var(--ink-soft);font-style:italic;margin-bottom:.5rem}
+ .manuscript{background:linear-gradient(160deg,rgba(58,42,18,.55),rgba(10,14,48,.6));
+  border:1px solid rgba(246,196,83,.45);border-radius:14px;padding:1rem 1.1rem;
+  animation:glossIn .35s ease}
+ @keyframes glossIn{from{opacity:0;transform:translateY(8px)}to{opacity:1}}
+ @media (prefers-reduced-motion:reduce){.manuscript{animation:none}
+  .flip-inner{transition:none}}
+ .stamp{color:var(--ok);border:2px solid var(--ok);border-radius:8px;
+  padding:.05rem .5rem;font-size:.8rem;transform:rotate(-3deg);display:inline-block}
+ .mentor-bubble{background:rgba(39,52,139,.55);border-radius:14px;
+  padding:.6rem .9rem;margin:.5rem 0}
+ .gloss-tabs{display:flex;flex-wrap:wrap;gap:.35rem;margin:.6rem 0}
+ .gloss-tabs button{background:rgba(39,52,139,.8);color:var(--ink);
+  box-shadow:none;padding:.35rem .8rem}
+ .gloss-tabs button.on{background:var(--star);color:#141a4d;font-weight:800}
+ .layer.trap{border-left:3px solid var(--danger);padding-left:.7rem}
+ .quiz-opt{display:block;width:100%;text-align:left;margin:.35rem 0}
+ .widget-out{background:rgba(3,5,22,.8);border:1px solid rgba(91,127,255,.4);
+  border-radius:10px;padding:.6rem .8rem;margin:.6rem 0}
+ .related{margin-top:.7rem;font-size:.88rem}
+ .chip{background:rgba(39,52,139,.8);color:var(--star-bright);
+  box-shadow:none;padding:.25rem .65rem;font-size:.82rem}
+ .flipcard{perspective:700px;cursor:pointer;max-width:420px}
+ .flip-inner{transition:transform .55s;transform-style:preserve-3d;position:relative;min-height:130px}
+ .flipcard.flipped .flip-inner{transform:rotateY(180deg)}
+ .flip-face{position:absolute;inset:0;backface-visibility:hidden;
+  background:rgba(39,52,139,.65);border:1px solid var(--star);
+  border-radius:14px;padding:1rem;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;text-align:center}
+ .flip-back{transform:rotateY(180deg)}
+ #glossProgress{color:var(--star-bright);font-weight:700;margin:.4rem 0}
+
  #glossaryDetail b{color:var(--star-bright)}
  #worldOnboard{position:absolute;inset:0;z-index:10;display:none;
   align-items:center;justify-content:center;background:rgba(5,7,28,.55)}
@@ -99,12 +135,13 @@ WORLD_HTML = r"""
  floating <b>?</b>) whenever jargon appears: ELI5 + example + analogy,
  <b>Esc</b> closes.</p>
  <button id="enterWorldBtn" onclick="enterWorld()">🎮 Enter the World</button>
- <span class="meta">WASD / arrows move · Shift run · E interact · F glossary ·
- M mute · touch joystick on mobile</span>
+ <span class="meta">WASD / arrows move · drag to orbit camera · wheel zoom · Shift run · E interact · F glossary ·
+ M mute · C photo mode · touch joystick + drag look on mobile</span>
  <div id="worldStage">
   <canvas id="worldCanvas" tabindex="0"
    aria-label="Free-roam game world: Raja Raja Chozhan exploring Periya Koil"></canvas>
-  <canvas id="minimap" width="344" height="236" title="Minimap — gold: available quest, green: completed, grey: locked, purple: mentor. Click a marker for its objective (no teleport)."></canvas>
+%%WORLD3D_HTML%%
+  <canvas id="minimap" width="316" height="316" title="Minimap — gold: available quest, green: completed, grey: locked, purple: mentor. Click a marker for its objective (no teleport)."></canvas>
   <div id="worldHud">
    <div class="hearts" id="heartsHud" aria-label="Health">❤️❤️❤️❤️❤️</div>
    <div id="profileHud">Register to begin your reign</div>
@@ -123,7 +160,7 @@ WORLD_HTML = r"""
    <input id="glossarySearch" placeholder="Search a term: idempotency, DLQ, CAP…"
     aria-label="Search glossary">
    <button onclick="closeGlossary()">✕ Close (Esc)</button>
-   <div id="glossaryList"></div>
+   <div id="glossProgress"></div><div id="glossaryList"></div>
    <div id="glossaryDetail"><p>Pick a term. Nothing in this game is
    allowed to stay unexplained.</p></div>
   </div>
@@ -158,6 +195,7 @@ const W = {
   cam:{x:0,y:0}, keys:{}, joy:{x:0,y:0,id:null},
   hearts:5, maxHearts:5, quest:null, panelEnc:null, nearEnc:null,
   zone:null, visited:new Set(), payable:null, lastHealToast:0,
+  mode:'3d', nearLore:null,
   reduced:window.matchMedia('(prefers-reduced-motion: reduce)').matches,
   muted:localStorage.getItem('payflow-muted')==='1',
   audio:null, stepTimer:0, healTimer:0, fainting:false,
@@ -288,6 +326,7 @@ function enterWorld(){
   stage.scrollIntoView({behavior:W.reduced?'auto':'smooth',block:'center'});
   if(stage.requestFullscreen)stage.requestFullscreen().catch(()=>{});
   wCanvas.focus();
+  if(window.setWorldMode)setWorldMode(W.mode||'3d');
   if(!apiKey)wEl('worldOnboard').style.display='flex';
   else loadWorld();
 }
@@ -371,6 +410,7 @@ function nearestLamp(){
 }
 function faint(why){
   W.fainting=true;
+  if(W.data&&W.data.tamilLines)speakTamil(W.data.tamilLines.chozhanFaint[0],'chozhan','chozhan-faint');
   toast('🌙 Chozhan faints ('+(why||'too many wrong turns')+
     ')… the lamps carry him home. No XP lost — proof is server-side.',4200);
   setTimeout(()=>{
@@ -867,11 +907,15 @@ function worldLoop(now){
   const dt=Math.min(0.05,(now-lastT)/1000);lastT=now;
   if(document.hidden)return;
   const t=now/1000;
-  movePlayer(dt);updateAnimals(dt,t);
+  if(W.mode!=='3d')movePlayer(dt);updateAnimals(dt,t);
   // zone entry + ambience
   const zone=zoneAt(W.player.x);
   if(zone!==W.zone){
-    W.zone=zone;toast(ZONE_NAMES[zone]);
+    W.zone=zone;
+    const zdata=W.data&&W.data.zones.find(z=>z.id===zone);
+    toast(zdata&&LANG.mode!=='en'?zdata.tamil+' · '+ZONE_NAMES[zone]:
+      ZONE_NAMES[zone],3800);
+    if(zdata)speakTamil(zdata.tamil,'chozhan','zone-'+zone);
     if(zone==='mandapam')sfx.bell();
     if(W.audio){W.audio.waves.gain.value=zone==='beach'?0.05:0.004;
       W.audio.wind.gain.value=zone==='beach'?0.02:0.012;}
@@ -897,7 +941,20 @@ function worldLoop(now){
     prompt.style.display='block';
     prompt.textContent='E — '+(W.nearEnc.kind==='mission'?'quest: ':
       '')+W.nearEnc.title;
+  }else if(window.checkPlaySpot&&checkPlaySpot()&&
+      wEl('worldPanel').style.display!=='block'){
+    prompt.style.display='block';
+    prompt.textContent='E — '+W.nearPlay.icon+' '+W.nearPlay.label;
+  }else if(W.nearLore&&wEl('worldPanel').style.display!=='block'){
+    prompt.style.display='block';
+    prompt.textContent='E — read '+W.nearLore.title;
   }else prompt.style.display='none';
+  if(W.mode==='3d'&&window.frameWorld3D){
+    frameWorld3D(dt,t);
+    mmTimer-=dt;
+    if(mmTimer<=0){drawMinimap(t);mmTimer=0.12;}
+    return;
+  }
   // camera (third-person follow, lerp + clamp)
   const vw=wEl('worldStage').clientWidth,vh=wEl('worldStage').clientHeight;
   if(W._vw!==vw||W._vh!==vh){W._vw=vw;W._vh=vh;resizeWorld();}
@@ -959,14 +1016,20 @@ function glossClick(ev,termId){
   if(Date.now()-(W.lastPanelRender||0)<300)return;
   openGlossary(termId);
 }
-function closePanel(){wEl('worldPanel').style.display='none';
+function closePanel(){stopSpeech();wEl('worldPanel').style.display='none';
   W.panelEnc=null;wCanvas.focus();}
-function panelHead(e){
+function panelHead(e){window._voiceLineId='greet-'+(e.ref||e.id);
+  const profile=e.kind==='mentor'?'mentor':
+    /Keeper|Priest|Oracle|Sage/.test(e.giver||'')?'priest':'merchant';
   return '<h3>'+esc(e.title)+'</h3><div class="speaker">'+
-    esc(e.giver||'')+'</div><p>'+linkify(e.blurb||'')+'</p>';
+    esc(e.giver||'')+'</div>'+
+    (e.tamil?tamilLine(e.tamil,e.tamilEn,profile):'')+
+    '<p>'+linkify(e.blurb||'')+'</p>';
 }
 function interact(){
   if(!apiKey){wEl('worldOnboard').style.display='flex';return;}
+  if(!W.nearEnc&&W.nearPlay){audioInit();speakTamil(W.nearPlay.ta,'chozhan',W.nearPlay.id);W.nearPlay.act();return;}
+  if(!W.nearEnc&&W.nearLore&&window.openLore){audioInit();openLore(W.nearLore);return;}
   if(!W.nearEnc||W.busy)return;
   audioInit();sfx.blip();openEncounter(W.nearEnc);
 }
@@ -1101,7 +1164,7 @@ async function questSubmit(){
     if(status!==200)throw new Error(wErr(data));
     if(data.completed){
       const stars='⭐'.repeat(Math.max(1,3-Math.min(2,W.quest.wrong)));
-      sfx.chime();heal(W.maxHearts);celebrate(true);
+      sfx.chime();heal(W.maxHearts);celebrate(true);petalCelebrate();if(W.data&&W.data.tamilLines)speakTamil(W.data.tamilLines.chozhanQuestComplete[0],'chozhan','chozhan-victory');
       const debrief=W.quest.debrief;W.quest=null;
       panel('<h3>✨ Quest complete! '+stars+'</h3><p>'+linkify(debrief)+
         '</p><div class="result">Backend proof accepted: +'+
@@ -1510,17 +1573,346 @@ function renderGlossaryList(q){
   wEl('glossaryList').innerHTML=terms.map(g=>
     '<button data-term="'+g.id+'" onclick="showTerm(this.dataset.term)">'+
     esc(g.term)+'</button>').join('')||
-    '<p>No term matches — try “idempotency”, “lag”, “CAP”…</p>';
+    '<p>🌙 The Mentor squints… no term by that name in the manuscript. Try “idempotency”, “lag”, “CAP” — or tap a chip below the stars.</p>';
+}
+// ---------- interactive glossary (palm-leaf manuscript) ----------
+const GLOSS={mastered:new Set(),recent:[],tab:'story'};
+function glossProgress(){
+  const el=wEl('glossProgress');if(!el)return;
+  el.textContent='🏅 Concepts mastered '+GLOSS.mastered.size+'/'+
+    (W.glossary.length||73);
 }
 function showTerm(id){
   const g=W.glossary.find(x=>x.id===id);
   if(!g)return;
   sfx.blip();
-  wEl('glossaryDetail').innerHTML='<h3>'+esc(g.term)+'</h3>'+
-    '<div class="layer"><b>ELI5:</b> '+esc(g.eli5)+'</div>'+
-    '<div class="layer"><b>Real PayFlow example:</b> '+esc(g.example)+
-    '</div><div class="layer"><b>Temple analogy:</b> '+esc(g.analogy)+
-    '</div><div class="layer"><b>See it in the world:</b> '+
-    esc(g.seeInWorld)+'</div>';
+  GLOSS.recent=[id,...GLOSS.recent.filter(r=>r!==id)].slice(0,5);
+  const mastered=GLOSS.mastered.has(id);
+  const tabs=[['story','📜 Story'],['eli5','🧒 ELI5'],['example','🧪 Example'],
+    ['try','🎮 Try it'],['quiz','❓ Quiz']];
+  let html='<div class="manuscript"><h3>'+esc(g.term)+
+    (mastered?' <span class="stamp">🏅 MASTERED</span>':'')+'</h3>'+
+    '<div class="mentor-bubble">🌙 <b>Mentor says:</b> '+
+    esc(g.eli5)+'</div><div class="gloss-tabs" role="tablist">'+
+    tabs.map(([k,label])=>'<button role="tab" data-tab="'+k+'" class="'+
+      (GLOSS.tab===k?'on':'')+'" onclick="glossTab(\''+k+'\',\''+id+
+      '\')">'+label+'</button>').join('')+'</div><div id="glossTabBody">';
+  if(GLOSS.tab==='story')
+    html+='<div class="layer">📜 '+linkify(g.story||g.analogy)+'</div>'+
+      '<div class="layer trap">⚠️ '+esc(g.misconception||'')+'</div>';
+  else if(GLOSS.tab==='eli5')
+    html+='<div class="layer">🧒 '+linkify(g.eli5)+'</div>'+
+      '<div class="layer">🏛️ <b>Temple analogy:</b> '+linkify(g.analogy)+'</div>';
+  else if(GLOSS.tab==='example')
+    html+='<div class="layer">🧪 <b>In PayFlow:</b> '+linkify(g.example)+
+      '</div><div class="layer">🗺️ <b>See it in the world:</b> '+
+      esc(g.seeInWorld)+'</div>';
+  else if(GLOSS.tab==='try')
+    html+='<div id="glossWidget"></div>';
+  else if(GLOSS.tab==='quiz'){
+    const q=g.quiz;
+    html+='<div class="layer"><b>Guess first — no hearts at stake here.</b></div>'+
+      '<p>'+esc(q.question)+'</p>'+q.options.map((o,i)=>
+      '<button class="quiz-opt" onclick="glossQuiz(\''+id+'\','+i+')">'+
+      esc(o)+'</button>').join('')+'<div id="quizResult"></div>';
+  }
+  html+='</div>';
+  if(g.related&&g.related.length)
+    html+='<div class="related">Journey onward: '+g.related.map(r=>{
+      const t=W.glossary.find(x=>x.id===r);
+      return t?'<button class="chip" onclick="showTerm(\''+r+'\')">'+
+        esc(t.term)+' →</button>':'';}).join(' ')+'</div>';
+  if(GLOSS.recent.length>1)
+    html+='<div class="related">Recently viewed: '+GLOSS.recent.slice(1)
+      .map(r=>{const t=W.glossary.find(x=>x.id===r);
+        return t?'<button class="chip" onclick="showTerm(\''+r+'\')">'+
+          esc(t.term)+'</button>':'';}).join(' ')+'</div>';
+  html+='</div>';
+  wEl('glossaryDetail').innerHTML=html;
+  if(GLOSS.tab==='try')mountGlossWidget(g);
+  glossProgress();
+}
+function glossTab(tab,id){GLOSS.tab=tab;showTerm(id);}
+function glossQuiz(id,i){
+  const g=W.glossary.find(x=>x.id===id);if(!g)return;
+  const ok=i===g.quiz.correct;
+  const el=wEl('quizResult');
+  if(ok){GLOSS.mastered.add(id);sfx.heal();
+    el.innerHTML='<div class="result">🏅 Correct — concept mastered! '+
+      esc(g.eli5)+'</div>';
+    setTimeout(()=>showTerm(id),900);
+  }else{sfx.blip();
+    el.innerHTML='<div class="result wrong">Not quite — no hearts lost '+
+      'in the library. Hint: '+esc(g.analogy)+'</div>';}
+  glossProgress();
+}
+function wBtn(label,fn){return '<button onclick="'+fn+'">'+label+'</button> ';}
+function mountGlossWidget(g){
+  const host=wEl('glossWidget');if(!host)return;
+  const kind=g.widget||'flip-quiz';
+  const S=host._state={};
+  if(kind==='tap-pay'){
+    S.taps=0;S.charges=0;
+    host.innerHTML='<p>🎮 Tap PAY as many times as the network makes you. '+
+      'Same idempotency key every time.</p>'+
+      wBtn('💸 PAY ₹49.99','glossTapPay()')+
+      '<div class="widget-out" id="wOut">Taps 0 · Payments created 0 · Charges ₹0</div>';
+  }else if(kind==='unknown-timeline'){
+    host.innerHTML='<p>🎮 Drag the timeline: when does "no reply" become '+
+      'UNKNOWN — and what might secretly be true?</p>'+
+      '<input type="range" min="0" max="100" value="10" style="width:90%" '+
+      'oninput="glossUnknown(this.value)"><div class="widget-out" id="wOut"></div>';
+    glossUnknown(10);
+  }else if(kind==='breaker'){
+    S.fails=0;S.state='CLOSED';
+    host.innerHTML='<p>🎮 Fail Provider A repeatedly. Watch the breaker.</p>'+
+      wBtn('💥 Fail A','glossBreaker(1)')+wBtn('✅ A succeeds','glossBreaker(0)')+
+      '<div class="widget-out" id="wOut">Breaker CLOSED · consecutive failures 0/3</div>';
+  }else if(kind==='backoff'){
+    host.innerHTML='<p>🎮 Retry with exponential backoff + jitter:</p>'+
+      wBtn('🔁 Run retry timeline','glossBackoff()')+
+      '<div class="widget-out" id="wOut">attempts: —</div>';
+  }else if(kind==='queue'){
+    S.lag=0;S.dlq=0;S.poison=false;
+    host.innerHTML='<p>🎮 Publish events, crash the consumer, meet a poison message.</p>'+
+      wBtn('📬 Publish 3','glossQueue(3)')+wBtn('⚙️ Consume','glossQueue(-1)')+
+      wBtn('☠️ Poison msg','glossQueue(99)')+
+      '<div class="widget-out" id="wOut">Lag 0 · DLQ 0</div>';
+  }else if(kind==='ledger-scale'){
+    S.debit=0;S.credit=0;
+    host.innerHTML='<p>🎮 Post a settled payment and watch the scale balance.</p>'+
+      wBtn('⚖️ Post ₹49.99 settlement','glossLedger()')+
+      '<div class="widget-out" id="wOut">Debit 0 · Credit 0 · Difference 0 ✓</div>';
+  }else if(kind==='cap-toggle'){
+    host.innerHTML='<p>🎮 The bridge is down (partition). Choose your poison:</p>'+
+      wBtn('🛡️ CP: refuse minority writes','glossCap(1)')+
+      wBtn('🌊 AP: accept + reconcile','glossCap(0)')+
+      '<div class="widget-out" id="wOut">Partition active. Both shores want payments…</div>';
+  }else if(kind==='cache-ttl'){
+    S.cached=false;S.ttl=0;
+    host.innerHTML='<p>🎮 Read through the cache; watch hit/miss + TTL expiry.</p>'+
+      wBtn('📖 Read balance','glossCache()')+
+      '<div class="widget-out" id="wOut">Cache empty. First read = MISS (DB).</div>';
+  }else if(kind==='reroute'){
+    host.innerHTML='<p>🎮 Kill Provider A mid-checkout. Where does traffic go?</p>'+
+      wBtn('💥 Provider A outage','glossReroute()')+
+      '<div class="widget-out" id="wOut">Traffic: Client → A ✓ (healthy)</div>';
+  }else if(kind==='recon-match'){
+    host.innerHTML='<p>🎮 Match the provider rows to your ledger. Spot the red thread.</p>'+
+      '<div class="widget-out">Provider: P1 ₹4999 ✓ · P2 ₹7000 ✓ · P3 ₹1234 ✓<br>'+
+      'Yours:&nbsp;&nbsp;&nbsp; P1 ₹4999 ✓ · P2 UNKNOWN · P4 ₹999 ✓</div>'+
+      wBtn('🔎 Run reconciliation','glossRecon()')+
+      '<div class="widget-out" id="wOut"></div>';
+  }else{
+    host.innerHTML='<p>🎮 Flip-card: guess the meaning, then reveal.</p>'+
+      '<div class="flipcard" id="flipCard" onclick="this.classList.toggle(\'flipped\')">'+
+      '<div class="flip-inner"><div class="flip-face">❓ '+esc(g.term)+
+      '<br><small>tap to reveal</small></div>'+
+      '<div class="flip-face flip-back">'+esc(g.eli5)+'</div></div></div>';
+  }
+}
+function wOut(html){const el=wEl('wOut');if(el)el.innerHTML=html;}
+function glossTapPay(){
+  const host=wEl('glossWidget'),S=host._state;S.taps++;
+  if(S.taps===1){S.charges=1;
+    wOut('Tap 1 → payment pay_1 created, charged ₹49.99 ✓');}
+  else wOut('Tap '+S.taps+' → duplicate absorbed 🛡️ same key → '+
+    'replayed pay_1, Idempotent-Replay: true<br><b>Taps '+S.taps+
+    ' · Payments created 1 · Charges ₹49.99</b>');
+  sfx.blip();
+}
+function glossUnknown(v){
+  v=+v;
+  wOut(v<35?'📨 Request sent… waiting. State: PROCESSING.':
+    v<70?'⏳ No reply yet. Provider may be slow, dead, or done-but-mute.':
+    '🌫️ Timeout! State: <b>UNKNOWN</b> — money may have moved. '+
+    'Never retry via B. Resolve from evidence (reconciliation).');
+}
+function glossBreaker(fail){
+  const S=wEl('glossWidget')._state;
+  if(S.state==='OPEN'){
+    S.state='HALF_OPEN';
+    wOut('🟡 Cooldown over → HALF_OPEN: one trial request sent… '+
+      (fail?'it failed → breaker OPEN again ⛔':'it succeeded → CLOSED 🟢'));
+    if(!fail){S.state='CLOSED';S.fails=0;}
+    else S.state='OPEN';
+    return;
+  }
+  if(fail){S.fails++;
+    if(S.fails>=3){S.state='OPEN';
+      wOut('⛔ 3 failures → breaker OPEN. Traffic skips A, falls back to B. '+
+        'Click again after "cooldown".');}
+    else wOut('💥 Failure '+S.fails+'/3 · breaker still CLOSED 🟢');
+  }else{S.fails=0;wOut('✅ Success — failure counter reset. CLOSED 🟢');}
+}
+function glossBackoff(){
+  const waits=[100,200,400,800].map(w=>w+Math.floor(Math.random()*80));
+  wOut('attempt 1 ✗ → wait '+waits[0]+'ms → attempt 2 ✗ → wait '+
+    waits[1]+'ms → attempt 3 ✗ → wait '+waits[2]+'ms → attempt 4 ✓<br>'+
+    'Spacing retries (backoff + jitter) lets A recover instead of drowning.');
+}
+function glossQueue(n){
+  const S=wEl('glossWidget')._state;
+  if(n===99){S.poison=true;S.lag++;
+    wOut('☠️ Poison message entered the queue. Lag '+S.lag+' · DLQ '+S.dlq+
+      '<br>Consume to see bounded retries quarantine it.');return;}
+  if(n>0){S.lag+=n;wOut('📬 Published. Lag '+S.lag+' · DLQ '+S.dlq);return;}
+  if(S.poison){S.poison=false;S.lag=Math.max(0,S.lag-1);S.dlq++;
+    wOut('⚙️ Consumer crashed 3× on poison → quarantined to DLQ 📬<br>'+
+      'Lag '+S.lag+' · DLQ '+S.dlq+' · queue keeps flowing ✓');}
+  else{S.lag=Math.max(0,S.lag-2);
+    wOut('⚙️ Consumed 2. Lag '+S.lag+' · DLQ '+S.dlq+
+      (S.lag===0?' · caught up 🎉':''));}
+}
+function glossLedger(){
+  const S=wEl('glossWidget')._state;S.debit+=4999;S.credit+=4999;
+  wOut('⚖️ Debit provider_clearing '+S.debit+' · Credit merchant_payable '+
+    S.credit+'<br><b>Difference '+(S.debit-S.credit)+' ✓ balanced</b>');
+}
+function glossCap(cp){
+  wOut(cp?'🛡️ CP: minority shore refuses payments. No divergence, some '+
+    'customers turned away. Consistency preserved.':
+    '🌊 AP: both shores accept. Two ledgers diverge — reconciliation '+
+    'must merge them when the bridge returns. Availability preserved.');
+}
+function glossCache(){
+  const S=wEl('glossWidget')._state;
+  if(!S.cached){S.cached=true;S.ttl=5;
+    wOut('🐢 MISS → read DB (slow), stored in cache. TTL 5s. Read again!');}
+  else if(S.ttl>0){S.ttl--;
+    wOut('⚡ HIT → served from cache. TTL remaining '+S.ttl+'s'+
+      (S.ttl===0?' — expired! Next read is a MISS.':''));}
+  else{S.cached=false;wOut('⌛ Expired entry evicted. Read again = MISS → DB.');}
+}
+function glossReroute(){
+  wOut('💥 A is down (provably accepted nothing) → routing reroutes:<br>'+
+    'Client → <s>A</s> ⛔ → <b>B ✓ payment SUCCEEDED</b> · fallbackUsed=true');
+  sfx.bell();
+}
+function glossRecon(){
+  wOut('🔎 Matched: P1 ✓ · <b>P2: provider SUCCEEDED vs yours UNKNOWN → '+
+    'propose resolution</b> · P3 missing internally · P4 missing at '+
+    'provider.<br>Apply resolutions explicitly, exactly once.');
+}
+// ---------- Tamil voices + playful layer ----------
+const LANG={mode:'both',voice:true,volume:0.9}; // both|ta|en
+// Pre-generated Tamil voice clips only (app/static/voice/*.mp3 via
+// manifest). No TTS anywhere: missing clip = text + subtitle only.
+const VOICE={manifest:null,audio:null};
+fetch('/static/voice/manifest.json').then(r=>r.ok?r.json():null)
+  .then(m=>{VOICE.manifest=(m&&m.lines)||{};}).catch(()=>{VOICE.manifest={};});
+function speakTamil(text,profile,lineId){
+  if(!LANG.voice||W.muted||!VOICE.manifest)return;
+  const entry=lineId&&VOICE.manifest[lineId];
+  const file=typeof entry==='string'?entry:(entry&&entry.file);
+  if(!file)return; // placeholder-safe: text only until clips land
+  try{
+    stopSpeech();
+    VOICE.audio=new Audio('/static/voice/'+file);
+    VOICE.audio.volume=LANG.volume;
+    VOICE.audio.play().catch(()=>{});
+  }catch(e){}
+}
+function stopSpeech(){try{if(VOICE.audio){VOICE.audio.pause();
+  VOICE.audio.currentTime=0;VOICE.audio=null;}}catch(e){}}
+function tamilLine(ta,en,profile){
+  if(!ta)return '';
+  if(profile)speakTamil(ta,profile,window._voiceLineId);
+  if(LANG.mode==='en')return '<div class="tamil-en">'+esc(en||'')+'</div>';
+  return '<div class="tamil-line" lang="ta">'+esc(ta)+'</div>'+
+    (LANG.mode==='both'&&en?
+      '<div class="tamil-en">'+esc(en)+'</div>':'');
+}
+function cycleLang(){
+  LANG.mode=LANG.mode==='both'?'ta':LANG.mode==='ta'?'en':'both';
+  const b=wEl('langBtn');
+  if(b)b.textContent=LANG.mode==='both'?'த+EN':LANG.mode==='ta'?'தமிழ்':'EN';
+  toast('🗣️ Dialogue: '+(LANG.mode==='both'?'Tamil + English subtitle':
+    LANG.mode==='ta'?'Tamil only':'English only'),2200);
+  if(W.panelEnc)openEncounter(W.panelEnc);
+}
+function toggleVoice(){
+  LANG.voice=!LANG.voice;
+  if(!LANG.voice)stopSpeech();
+  const b=wEl('voiceBtn');if(b)b.textContent=LANG.voice?'🗣️':'🤐';
+  toast(LANG.voice?'🗣️ Tamil voice clips on (text + subtitles always shown)':
+    '🤐 Voice off',2800);
+}
+// language + voice buttons (created once)
+(function(){
+  const stage=wEl('worldStage');if(!stage)return;
+  const mk=(id,label,title,fn,top)=>{
+    const b=document.createElement('button');b.id=id;b.textContent=label;
+    b.title=title;b.setAttribute('aria-label',title);
+    b.style.cssText='position:absolute;right:14px;top:'+top+'px;z-index:8;'+
+      'width:52px;height:44px;border-radius:22px;font-size:.8rem;padding:0';
+    b.addEventListener('click',()=>{audioInit();fn();});
+    stage.appendChild(b);};
+  mk('langBtn','த+EN','Dialogue language: Tamil+English / Tamil / English',cycleLang,238);
+  mk('voiceBtn','🗣️','Tamil voice clips on/off',toggleVoice,290);
+})();
+// petal confetti celebration (reduced-motion safe)
+function petalCelebrate(){
+  if(W.reduced)return;
+  const stage=wEl('worldStage');
+  for(let i=0;i<42;i++){
+    const p=document.createElement('div');
+    p.textContent=['🌸','✨','🪔','⭐'][i%4];
+    p.style.cssText='position:absolute;z-index:12;pointer-events:none;'+
+      'left:'+(12+Math.random()*76)+'%;top:-4%;font-size:'+
+      (14+Math.random()*16)+'px;transition:all '+(1.6+Math.random())+
+      's ease-in;opacity:1';
+    stage.appendChild(p);
+    requestAnimationFrame(()=>{p.style.top=(62+Math.random()*34)+'%';
+      p.style.transform='rotate('+(Math.random()*540-270)+'deg) translateX('+
+        (Math.random()*90-45)+'px)';p.style.opacity='0';});
+    setTimeout(()=>p.remove(),2900);
+  }
+}
+// playful micro-interactions (proximity, E) — fun first, concepts woven in
+const PLAY_SPOTS=[
+ {x:420,y:600,id:'play-bell',icon:'🔔',label:'ring the temple bell',ta:'மணி ஒலிக்கட்டும்!',
+  en:'Let the bell ring!',act:()=>{sfx.bell();petalCelebrate();
+    toast('🔔 Dong! Birds scatter. Even events need a signal — like a webhook.',3400);}},
+ {x:930,y:560,id:'play-elephant',icon:'🐘',label:'feed the temple elephant',ta:'யானைக்கு வாழைப்பழம்!',
+  en:'A banana for the elephant!',act:()=>{sfx.heal();
+    toast('🐘 The elephant trumpets happily. Gentle giants, gentle systems: backpressure, not force.',3600);}},
+ {x:1210,y:660,id:'play-tank',icon:'💦',label:'splash in the temple tank',ta:'குளத்தில் நீர் தெளிப்போம்!',
+  en:'Splash in the tank!',act:()=>{sfx.blip();petalCelebrate();
+    toast('💦 Splash! Fish jump. A buffer (tank/cache) absorbs the burst.',3200);}},
+ {x:1750,y:820,id:'play-diya',icon:'🪔',label:'light a diya',ta:'விளக்கு ஏற்றுவோம்!',
+  en:'Light a lamp!',act:()=>{sfx.heal();heal(1);petalCelebrate();
+    toast('🪔 One more lamp against the dark. Observability: light where you look.',3400);}},
+ {x:2380,y:820,id:'play-boatman',icon:'⛵',label:'ask the boatman about the tide',ta:'அலை எப்போது வரும் படகோட்டியே?',
+  en:'When does the tide come, boatman?',act:()=>{sfx.bell();
+    toast('⛵ "Tides are retries of the sea, Majesty — spaced by backoff." 🌊',3800);}},
+ {x:1900,y:500,id:'play-banyan',icon:'🌳',label:'rest under the banyan',ta:'ஆலமர நிழலில் அமர்வோம்.',
+  en:'Rest in the banyan shade.',act:()=>{heal(1);
+    toast('🌳 Shade, breeze, fireflies. Even kings need rate limits on effort.',3400);}},
+ {x:1780,y:940,id:'play-drum',icon:'🥁',label:'tap the market drum',ta:'முரசு கொட்டுவோம்!',
+  en:'Beat the drum!',act:()=>{drumGame();}},
+];
+function drumGame(){
+  let taps=0;const target=8;const start=Date.now();
+  panel('<h3>🥁 Market Drum — rhythm of retries</h3>'+
+    tamilLine('தாளம் தவறாது கொட்டுங்கள் அரசே!','Keep the rhythm, Majesty!','merchant')+
+    '<p>Tap the drum '+target+' times, steady like backoff spacing.</p>'+
+    '<button id="drumBtn" style="font-size:2.2rem">🥁</button>'+
+    '<div class="result" id="drumOut">0/'+target+'</div>'+
+    '<button onclick="closePanel()">Close (Esc)</button>');
+  wEl('drumBtn').addEventListener('click',()=>{
+    taps++;sfx.blip();
+    wEl('drumOut').textContent=taps+'/'+target;
+    if(taps>=target){const secs=((Date.now()-start)/1000).toFixed(1);
+      sfx.chime();petalCelebrate();
+      wEl('drumOut').innerHTML='🎉 '+target+' beats in '+secs+'s! '+
+        'Steady spacing = backoff. The market applauds 👏';}
+  });
+}
+function checkPlaySpot(){
+  W.nearPlay=null;
+  for(const s of PLAY_SPOTS)
+    if(Math.hypot(s.x-W.player.x,s.y-W.player.y)<88)W.nearPlay=s;
+  return W.nearPlay;
 }
 """

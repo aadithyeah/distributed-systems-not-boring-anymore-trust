@@ -12,6 +12,7 @@ same-origin by design, and cross-origin browser access to a
 bearer-key API is deliberately not offered.
 """
 import json
+import pathlib
 import re
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -37,7 +38,7 @@ _CSP_HTML = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
              "frame-ancestors 'none'")
 _CSP_JSON = "default-src 'none'; frame-ancestors 'none'"
 _KNOWN_PATH = re.compile(
-    r"^(/|/health|/ready|/api/v1/(health|ready|metrics|merchants|"
+    r"^(/|/health|/ready|/static/three\.min\.js|/static/voice/[\w.-]+|/api/v1/(health|ready|metrics|merchants|"
     r"payments.*|providers.*|chaos/.*|courses.*|lessons/.*|missions.*|"
     r"users/me/.*|leaderboard|architecture|ledger/.*|events.*|"
     r"cache/stats|experiments.*|reconciliation/.*|settlements|world|"
@@ -66,6 +67,41 @@ def _metrics(store):
     return metrics
 
 
+_THREE_JS = None
+
+
+def _three_js():
+    global _THREE_JS
+    if _THREE_JS is None:
+        path = pathlib.Path(__file__).parent / "vendor" / "three.min.js"
+        _THREE_JS = path.read_bytes() if path.exists() else b""
+    return _THREE_JS or None
+
+
+_VOICE_CLIPS_B64 = None
+
+
+def _voice_clip_b64(name):
+    global _VOICE_CLIPS_B64
+    if _VOICE_CLIPS_B64 is None:
+        voice_dir = pathlib.Path(__file__).parent / "static" / "voice"
+        merged = {}
+        for part in sorted(voice_dir.glob("clips*.b64.json")):
+            try:
+                merged.update(json.loads(part.read_text()))
+            except Exception:
+                pass
+        _VOICE_CLIPS_B64 = merged
+    encoded = _VOICE_CLIPS_B64.get(name)
+    if not encoded:
+        return None
+    import base64
+    try:
+        return base64.b64decode(encoded, validate=True)
+    except Exception:
+        return None
+
+
 def make_handler(store):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -91,7 +127,8 @@ def make_handler(store):
                              else _CSP_JSON)
             # API responses may contain a once-only API key or account
             # state: never let a cache store them.
-            self.send_header("Cache-Control", "no-store")
+            if not extra or "Cache-Control" not in extra:
+                self.send_header("Cache-Control", "no-store")
             for key, value in (extra or {}).items():
                 self.send_header(key, value)
             self.end_headers()
@@ -263,6 +300,42 @@ def make_handler(store):
         def _route(self, method, path, query):
             if method == "GET" and path == "/":
                 return self._send(200, HTML.encode(), "text/html; charset=utf-8")
+            if method == "GET" and path == "/static/three.min.js":
+                # Vendored Three.js r149 (MIT, app/vendor/THREE-LICENSE.txt):
+                # same-origin so the 3D world works offline, zero install.
+                data = _three_js()
+                if data is None:
+                    raise ApiError(404, "NOT_FOUND", "three.min.js missing")
+                return self._send(
+                    200, data, "text/javascript; charset=utf-8",
+                    extra={"Cache-Control":
+                           "public, max-age=31536000, immutable"})
+            if method == "GET" and path.startswith("/static/voice/"):
+                # Pre-generated Tamil voice clips + manifest. Strict
+                # filename whitelist shape; no traversal, no listing.
+                name = path.rsplit("/", 1)[-1]
+                if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*\.(mp3|json)", name):
+                    raise ApiError(404, "NOT_FOUND", "Voice clip not found")
+                fpath = (pathlib.Path(__file__).parent / "static" /
+                         "voice" / name)
+                ctype = ("audio/mpeg" if name.endswith(".mp3")
+                         else "application/json")
+                if fpath.exists():
+                    data = fpath.read_bytes()
+                elif name.endswith(".mp3"):
+                    # Clips are also stored base64 in clips.b64.json so
+                    # the repo can be pushed through UTF-8-only tooling;
+                    # a fresh clone serves identical audio from there.
+                    data = _voice_clip_b64(name)
+                    if data is None:
+                        raise ApiError(404, "NOT_FOUND",
+                                       "Voice clip not found")
+                else:
+                    raise ApiError(404, "NOT_FOUND", "Voice clip not found")
+                return self._send(
+                    200, data, ctype,
+                    extra={"Cache-Control":
+                           "public, max-age=31536000, immutable"})
             if method == "GET" and path in ("/health", "/api/v1/health"):
                 # Liveness: unauthenticated, leak-free (no versions,
                 # counts or config — just "the process answers").
