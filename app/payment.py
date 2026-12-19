@@ -100,8 +100,11 @@ def create_payment(store, merchant, body, idempotency_key, correlation_id=None):
     Circuit breakers record every outcome; an OPEN breaker is skipped by
     routing so traffic falls back instead of hammering a dead provider.
     """
-    if not idempotency_key:
-        raise ApiError(400, "VALIDATION_ERROR", "Idempotency-Key header is required")
+    if not isinstance(idempotency_key, str) or not idempotency_key.strip() \
+            or len(idempotency_key) > 200:
+        raise ApiError(400, "VALIDATION_ERROR",
+                       "Idempotency-Key header is required "
+                       "(max 200 characters)")
     payload = validate_payload(body)
     print_fingerprint = fingerprint(payload)
     with store.lock:
@@ -216,9 +219,16 @@ def get_payment(store, merchant, payment_id):
 
 
 def resolve_payment(store, merchant, payment_id, body):
-    outcome = (body or {}).get("outcome") or (body or {}).get("status")
+    if not isinstance(body, dict):
+        raise ApiError(400, "VALIDATION_ERROR", "JSON object body is required")
+    outcome = body.get("outcome") or body.get("status")
     if outcome not in ("SUCCEEDED", "FAILED"):
         raise ApiError(400, "VALIDATION_ERROR", "outcome must be SUCCEEDED or FAILED")
+    reason = body.get("reason")
+    if reason is not None and (not isinstance(reason, str)
+                               or len(reason) > 500):
+        raise ApiError(400, "VALIDATION_ERROR",
+                       "reason must be a string (max 500 characters)")
     with store.lock:
         payment = get_payment(store, merchant, payment_id)
         if payment["status"] != "UNKNOWN":
@@ -226,7 +236,7 @@ def resolve_payment(store, merchant, payment_id, body):
                            f"Only UNKNOWN payments can be resolved (current: {payment['status']})")
         with store.transaction():
             transition(store, payment, outcome,
-                       (body or {}).get("reason") or "Resolved after provider investigation",
+                       reason or "Resolved after provider investigation",
                        event_type="payment.resolved")
             payment["resolvedFromUnknown"] = True
             store.update_payment(payment)

@@ -16,11 +16,22 @@ double-entry ledger), **Release 2 + 3** (circuit breaker/retries +
 transactional outbox, simulated Kafka-style consumers/DLQ, TTL cache) and
 **Release 4** (Chaos Arena: persisted, deterministic, replayable
 experiments), **Release 5** (Academy campaign: 10-module curriculum,
-16 backend-verified missions, levels/achievements/leaderboard,
+19 backend-verified missions, levels/achievements/leaderboard,
 Architecture Studio + Live Observatory) and **Release 6**
-(reconciliation + settlement + rule-based Night Mentor, no AI API key)
-are implemented. See the ADRs in [docs/adr/](docs/adr/) for why, and the
-roadmap mapping below for what comes next.
+(reconciliation + settlement + rule-based Night Mentor, no AI API key),
+the **Free-Roam World** (Raja Raja Chozhan exploring Periya Koil
+to the beach; every mission/scenario/concept as in-world quests and
+encounters, F-key glossary) and **Release 7** (hardening: Docker,
+CI, security tests, load script, observability, rate limiting,
+replication/consensus simulators, runbooks) are implemented, followed
+by an **adversarial audit** (ADR 0009) that probed/fuzzed every
+subsystem and fixed what it broke — 173 tests passing. **All phases
+are complete locally** (GitHub `main` currently carries through
+Release 6; the World, Release 7, audit and final verification are
+queued for the owner's push approval). Criterion-by-criterion
+evidence, including what is simulated or not done, is in
+[docs/VERIFICATION.md](docs/VERIFICATION.md); design rationale is
+in the ADRs in [docs/adr/](docs/adr/).
 
 Implemented and tested:
 
@@ -111,6 +122,48 @@ Implemented and tested:
   It never modifies payments/ledger/XP and refuses prompt-injection
   requests (reveal keys, award XP, delete data). See
   [ADR 0006](docs/adr/0006-reconciliation-settlement-and-rule-based-mentor.md)
+- **🎮 Free-Roam World:** click **Enter the World** — you are Raja
+  Raja Chozhan (WASD/arrows, Shift run, E interact, touch joystick on
+  mobile) free-roaming a Van Gogh Starry Night map: inner mandapam →
+  courtyard & tank → out the gopuram to the temple vista → beach.
+  GTA-style minimap (gold available / green done / grey locked /
+  purple mentor; click a marker for its objective, no teleport),
+  third-person follow camera, animated sky, diya lamps that heal,
+  ambient snakes (they hiss and flee), peacocks, monkeys, cats,
+  owl/bats, fireflies, and generated WebAudio ambience (crickets,
+  waves at the beach, temple bell; M mutes). **Every mission is a
+  story quest**: dialogue → a real task driving the real APIs → an
+  understanding check (wrong answer = −1 ❤️, explanation + glossary
+  link, retry; fainting respawns you at a lamp with no XP loss) →
+  backend-verified submit. All 6 chaos scenarios are shrines; provider
+  shrines, ledger keeper, reconciliation desk, payout counter, gate
+  consumer queue (live lag), DLQ shrine (live count) and the Night
+  Mentor are live encounters. Press **F** or the floating **?**
+  anywhere for the glossary — 73 terms, each ELI5 + real PayFlow
+  example + temple analogy + where to see it in the world; jargon in
+  panels is clickable; Esc closes. Full mapping:
+  [docs/CURRICULUM_MAP.md](docs/CURRICULUM_MAP.md); design:
+  [ADR 0007](docs/adr/0007-free-roam-world-and-glossary.md)
+- **Replication + consensus simulators (Release 7):** deterministic,
+  tick-based teaching models, labelled `simulated: true` in every
+  response — *not* Raft, *not* a real replicated database. Replica
+  lag with eventual/strong/read-your-writes reads (see the stale
+  read, then be saved by read-your-writes); leader election with
+  terms and quorum commit; partition the cluster and choose your CAP
+  price: CP refuses minority writes, AP diverges and reconciles on
+  heal with conflicts counted. Dashboard section 11 + beach quests
+  (🚣 Replica Boats, 🗼 Lighthouse Council, 🌊 Broken Bridge);
+  mission proof is persisted evidence, simulator whiteboards reset
+  on restart. See [ADR 0008](docs/adr/0008-hardening-simulators-and-observability.md)
+- **Hardening (Release 7):** Docker image (non-root, healthcheck,
+  DB on a volume, no secrets baked) + `docker compose up`; GitHub
+  Actions CI (Python 3.11/3.12, full suite, secret-pattern scan,
+  dashboard JS syntax check, boot smoke); security headers + CSP,
+  `no-store` API responses, per-merchant/per-IP rate limiting
+  (429 + Retry-After), bounded inputs, auth hardening; `/health` +
+  `/ready` (leak-free), authenticated `/api/v1/metrics`, structured
+  secret-free request logs (`PAYFLOW_LOG_REQUESTS=1`); runbooks,
+  first-hour tutorial, public-beta checklist
 - **Living Starry Night sky:** the dashboard starfield twinkles and
   drifts in parallax layers with an occasional shooting star
   (requestAnimationFrame, star/DPR caps, pauses when the tab is
@@ -131,7 +184,12 @@ python3 -m app            # http://127.0.0.1:8000  (dashboard at /)
                           # state persists in ./payflow.db across restarts
 PAYFLOW_DB_PATH=/tmp/my.db python3 -m app        # or: python3 -m app --db-path /tmp/my.db
 python3 -m unittest discover -s tests -v         # tests use temp DBs, never ./payflow.db
+docker compose up --build # containerised; DB on a named volume
+python3 scripts/load_test.py                     # bounded load + idempotency storm
 ```
+
+New here? [docs/TUTORIAL_FIRST_HOUR.md](docs/TUTORIAL_FIRST_HOUR.md)
+walks the first hour quest by quest.
 
 ## API examples
 
@@ -304,6 +362,28 @@ Also: `GET /api/v1/reconciliation/imports|runs`,
 `POST /api/v1/copilot/explain|hint|evaluate-design`
 (all merchant-scoped; other merchants' payments never leak).
 
+```bash
+# 11. Simulators (Release 7, educational + deterministic)
+curl -s -X POST localhost:8000/api/v1/simulators/replication/write \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"value":"balance=100"}'
+curl -s -X POST localhost:8000/api/v1/simulators/replication/read \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"consistency":"eventual","replicaIndex":0}'   # stale: true
+curl -s -X POST localhost:8000/api/v1/simulators/consensus/tick \
+  -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"ticks":12}'                                  # elect a leader
+curl -s localhost:8000/ready                         # leak-free readiness
+curl -s localhost:8000/api/v1/metrics -H "Authorization: Bearer $KEY"
+```
+
+Local load-test snapshot (authoring machine, single process,
+SQLite WAL): 200 payments @ concurrency 20 → 532 payments/s,
+p50 37ms / p95 39ms / p99 40ms, 0 errors; 50-request duplicate
+storm → exactly 1 payment; trial balance balanced. These are
+lab-behaviour numbers, not capacity claims — payment creation
+serialises on one writer lock by design (see Limitations).
+
 ## Ledger model
 
 | Event | Debit | Credit |
@@ -338,7 +418,11 @@ app/
   reconciliation.py Reconciliation + settlement: report import/matching,
                  proposed UNKNOWN resolutions, exactly-once payout
   mentor.py      Night Mentor: rule-based copilot, state-grounded facts
-  http_server.py HTTP routing, JSON errors, correlation IDs
+  simulators.py  Replication + consensus/CAP teaching simulators
+  ops.py         Metrics, secret-free structured logs, rate limiting
+  world.py       Free-roam map/encounters/quests; world_ui.py game UI
+  glossary.py    73-term glossary (ELI5/example/analogy)
+  http_server.py HTTP routing, JSON errors, correlation IDs, hardening
   dashboard.py   Single-page UI (inline CSS/JS, no external assets)
   store.py       SQLite persistence: migrations, unique idempotency constraint
 tests/test_api.py    Phase 1 suite (auth, lifecycle, 50-thread idempotency,
@@ -361,6 +445,17 @@ tests/test_phase6.py Release 6 suite (reconciliation matching/discrepancies,
                      runs/applies/settlements, settlement overdraw guard,
                      mentor state-grounding/injection refusal/hint
                      escalation, dashboard living-sky markers)
+tests/test_world.py  World suite (glossary/curriculum coverage, quest
+                     integrity, world endpoints, JS syntax)
+tests/test_phase7.py Release 7 suite (simulator determinism/CAP,
+                     security hardening, observability, rate limiting,
+                     Docker/CI packaging, no-secrets)
+tests/test_audit.py  Adversarial audit regressions (ADR 0009: settled-
+                     reset guard, strict JSON, keep-alive smuggling,
+                     foreign-experiment sabotage, simulator fuzz)
+Dockerfile / docker-compose.yml / .github/workflows/ci.yml
+scripts/load_test.py Bounded load + idempotency-storm checker
+docs/runbooks/       Provider outage, DLQ backlog, UNKNOWN, DB restore
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -371,7 +466,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 |---|---|
 | Phase 1 — Payment Foundation (merchants, payments, providers, idempotency, UNKNOWN) | ✅ Implemented (Python slice) |
 | Chaos Arena (experiments, fault injection, replay, metrics) | ✅ Implemented (ADR 0004); dashboard incident scenarios + Starry Night theme |
-| Academy (missions, XP) | ✅ 10-module campaign, 16 proved missions, levels, achievements, leaderboard (ADR 0005) |
+| Academy (missions, XP) | ✅ 10-module campaign, 19 proved missions, levels, achievements, leaderboard (ADR 0005) |
 | Persistence | 🟡 SQLite now (migrations, WAL, unique idempotency constraint); PostgreSQL/Flyway is the PRD target |
 | Reliability (breaker, retries) + event-driven (outbox, consumers, DLQ, cache) | ✅ Semantics real, Kafka/Redis transport simulated (ADR 0003) |
 | Ledger (double-entry) | ✅ Settlement posting, derived balances, trial balance |
@@ -379,7 +474,7 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 | React + TypeScript frontend, Architecture Studio | 🟡 Architecture Studio + Live Observatory in the inline dashboard; React is the PRD target |
 | Java 21 + Spring Boot modular monolith | ⬜ Target stack; module boundaries here mirror it |
 | AI Copilot (Python + FastAPI) | 🟡 Rule-based Night Mentor now (no API key, state-grounded); LLM copilot is the PRD target (ADR 0006) |
-| Observability (OpenTelemetry/Grafana), Docker/Azure, GitHub Actions | ⬜ Correlation IDs are the seed |
+| Observability (OpenTelemetry/Grafana), Docker/Azure, GitHub Actions | 🟡 Docker + CI + /health//ready//metrics + structured logs + runbooks (Release 7, ADR 0008); Azure/Grafana/OTel are the PRD target |
 
 ## Limitations
 
@@ -389,10 +484,10 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   call, so payments serialise within a process. The DB unique constraints
   (idempotency, one ledger posting per payment) are the real invariants.
 - Ledger covers payment settlement + merchant payout: no refunds, fees,
-  FX, or bank-rail settlement batches. Experiment reset deleting
-  settled experiment payments can make a payable balance reflect the
-  payout without its original postings — reset is a lab cleanup tool,
-  not an accounting operation.
+  FX, or bank-rail settlement batches. Experiment reset/replay refuses
+  (409 SETTLED_FUNDS) when deleting generated payments would drive a
+  payable balance negative — settled money cannot be un-generated
+  (adversarial audit, ADR 0009).
 - Messaging is simulated in-process/SQLite: no partitioning, replication,
   rebalancing or cross-process consumers. The outbox, dedupe, lag and DLQ
   semantics are the real patterns; the transport is not Kafka. Same for
@@ -407,6 +502,13 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
   while their proof exists (e.g. traffic-spike payments before an
   experiment reset deletes them); awarded XP and recorded evidence
   themselves survive resets/restarts deliberately.
+- Simulators are deterministic teaching models: RPCs complete
+  within a tick, state is an in-memory whiteboard (evidence/XP
+  persist). They prove concepts, not production behaviour — real
+  Kafka/Redis/PostgreSQL/Raft are never claimed.
+- Rate limiting/metrics/logs are in-process (one lab instance);
+  Docker/CI files are content-validated, image build/run still to
+  be confirmed on a Docker-capable machine; no Azure deployment.
 - Mock providers only; no real money, no PCI scope, do not use in production.
 - API keys are bearer secrets over plain HTTP locally; use TLS anywhere else.
 

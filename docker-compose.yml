@@ -1,0 +1,30 @@
+# Local one-command run:  docker compose up --build
+# Then open http://127.0.0.1:8000 — state persists in the named
+# volume below (it contains API-key hashes; treat it like a secret).
+# No secrets in this file: only non-sensitive configuration.
+services:
+  payflow:
+    build: .
+    image: payflow-lab:local
+    ports:
+      - "127.0.0.1:8000:8000"
+    environment:
+      PAYFLOW_HOST: "0.0.0.0"
+      PAYFLOW_PORT: "8000"
+      PAYFLOW_DB_PATH: "/data/payflow.db"
+      # PAYFLOW_EVENT_WORKER: "1"        # optional background dispatcher
+      # PAYFLOW_LOG_REQUESTS: "1"        # structured JSON request logs
+      # PAYFLOW_RATE_LIMIT_PER_MINUTE: "600"
+    volumes:
+      - payflow-data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  payflow-data:

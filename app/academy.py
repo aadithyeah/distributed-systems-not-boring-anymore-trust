@@ -77,6 +77,7 @@ def _facts(store, merchant_id):
             "JOIN experiment_payments ep ON ep.experiment_id = e.id "
             "JOIN payments p ON p.id = ep.payment_id "
             "WHERE e.merchant_id=? AND f.fault_type='TRAFFIC_SPIKE' "
+            "AND ep.seq_index >= f.injected_at_traffic_index "
             "AND p.status='SUCCEEDED' "
             "GROUP BY e.id HAVING COUNT(DISTINCT p.id) >= 10",
             (merchant_id,)).fetchone() is not None,
@@ -132,6 +133,18 @@ def _conditions(facts):
             or "reconciliation_discrepancy" in evidence,
         "first-payout": facts.get("settlements", 0) > 0
                         or "settlement_created" in evidence,
+        # Release 7 simulator missions: proved by persisted evidence
+        # recorded when the simulator actually exhibited the behaviour
+        # (stale read seen, RYW save, quorum election/commit, CP
+        # refusal, AP divergence + heal conflict) — never by payload.
+        "stale-read-survivor": "stale_read_observed" in evidence
+                               and "read_your_writes_save" in evidence,
+        "leader-election-keeper": "leader_elected" in evidence
+                                  and "quorum_write_committed" in evidence,
+        "cap-partition-choice":
+            "cp_write_rejected_no_quorum" in evidence
+            and "ap_divergent_write" in evidence
+            and "ap_conflict_reconciled" in evidence,
     }
 
 
@@ -154,6 +167,9 @@ def _achievement_conditions(facts, conditions, total_xp, awarded_missions):
         "constellation-complete": len(awarded_missions) >= len(MISSIONS),
         "truth-seeker": conditions["reconciliation-detective"],
         "first-payout": conditions["first-payout"],
+        "replica-keeper": conditions["stale-read-survivor"],
+        "lighthouse-keeper": conditions["leader-election-keeper"],
+        "cap-captain": conditions["cap-partition-choice"],
     }
 
 

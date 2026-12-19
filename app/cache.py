@@ -42,6 +42,8 @@ class TTLCache:
                 self.errors += 1
                 return
             ttl = self.default_ttl if ttl_seconds is None else ttl_seconds
+            if key not in self._data and len(self._data) >= 10000:
+                del self._data[next(iter(self._data))]
             self._data[key] = (value, time.monotonic() + ttl)
 
     def invalidate(self, key):

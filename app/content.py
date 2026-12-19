@@ -433,6 +433,56 @@ MISSIONS = [
      "prerequisites": ["reconciliation-detective"], "xp": 150,
      "hint": "No settlement is recorded yet. Check /ledger/balance, "
              "then settle an amount within your payable."},
+    {"id": "stale-read-survivor", "moduleId": "data-consistency",
+     "title": "🚣 The Replica Boats",
+     "concept": "Replication lag + consistency levels",
+     "story": "Three boats carry copies of the temple ledger across "
+              "the water. They do not arrive together — read from a "
+              "boat too early and you read yesterday's truth.",
+     "objective": "Observe a stale eventual read in the replication "
+                  "simulator, then prove read-your-writes saves you "
+                  "from losing your own write.",
+     "description": "Write to the primary, read eventual from a "
+                    "lagging replica (stale), then read with "
+                    "read-your-writes at your session version. "
+                    "Simulator: POST /simulators/replication/*.",
+     "prerequisites": ["multi-currency-settlement"], "xp": 150,
+     "hint": "No stale read + read-your-writes save recorded yet. "
+             "Configure lag > 0, write, read eventual immediately, "
+             "then read read-your-writes with your session version."},
+    {"id": "leader-election-keeper", "moduleId": "coordination",
+     "title": "🗼 Keeper of the Lighthouse Election",
+     "concept": "Leader election + quorum commit",
+     "story": "Five lighthouse keepers, one lamp. They must agree "
+              "who tends it — by majority vote, in numbered terms — "
+              "or the ships see two lights and wreck.",
+     "objective": "Run the consensus simulator until a leader is "
+                  "elected by quorum, then commit a write that a "
+                  "majority holds.",
+     "description": "Tick the consensus simulator through an "
+                    "election and commit a quorum write. Simulator: "
+                    "POST /simulators/consensus/*.",
+     "prerequisites": ["concurrent-duplicate-storm"], "xp": 150,
+     "hint": "No elected leader + quorum commit recorded yet. Tick "
+             "the consensus simulator, then write through the leader."},
+    {"id": "cap-partition-choice", "moduleId": "coordination",
+     "title": "🌊 The CAP Choice at the Broken Bridge",
+     "concept": "CAP theorem: CP vs AP under partition",
+     "story": "The bridge between the temple and the beach is down. "
+              "Both sides still want to take payments. You cannot "
+              "have consistency and availability — choose, and pay "
+              "the price of your choice.",
+     "objective": "In CP mode, get a minority-partition write "
+                  "refused for lack of quorum; in AP mode, accept a "
+                  "divergent write and reconcile the conflict on heal.",
+     "description": "Partition the consensus simulator, attempt a "
+                    "minority write in CP mode (refused), repeat in "
+                    "AP mode (divergent), heal and watch the "
+                    "conflicting entry lose.",
+     "prerequisites": ["leader-election-keeper"], "xp": 200,
+     "hint": "Need all three proofs: CP refusal, AP divergence, "
+             "heal conflict. Partition 2-vs-3 with the leader in the "
+             "minority; CP refuses, AP accepts, heal reconciles."},
 ]
 
 # -- achievements ---------------------------------------------------------------
@@ -467,6 +517,12 @@ ACHIEVEMENTS = [
      "description": "Reconciliation surfaced a provider/internal mismatch."},
     {"id": "first-payout", "title": "🌙 First Payout",
      "description": "Merchant payable paid out via settlement, exactly once."},
+    {"id": "replica-keeper", "title": "🚣 Replica Keeper",
+     "description": "Saw a stale read and was saved by read-your-writes."},
+    {"id": "lighthouse-keeper", "title": "🗼 Lighthouse Keeper",
+     "description": "A leader was elected by quorum and committed a write."},
+    {"id": "cap-captain", "title": "🌊 CAP Captain",
+     "description": "Chose CP refusal and AP divergence, and reconciled the heal."},
 ]
 
 

@@ -19,12 +19,20 @@ monolith), mirroring the future Spring modules.
 | AI Copilot (rule-based mentor) | `app/mentor.py` | Concept explanations, Socratic/direct hints, incident analysis from stored state, design review | Modifying payments/ledger/XP, inventing facts, revealing secrets |
 | Event Processing / Notifications | `app/events.py` | Transactional outbox, topics, consumer groups, lag, retry/DLQ, workers | Payment decisions — consumers only react to committed events |
 | (cache) | `app/cache.py` | TTL cache for provider config + merchant lookup, stats | Being a dependency: outage degrades to DB |
+| Free-Roam World / Glossary | `app/world.py`, `app/glossary.py`, `app/world_ui.py` | Map/zones/encounters/lamps, story quests (dialogue → real task → check → submit), 73-term glossary (ELI5/example/analogy), canvas game UI + minimap + generated audio | Awarding XP (backend proof only), teleporting, persisting API keys |
+| Replication/Consensus Simulators | `app/simulators.py` | Deterministic tick-based replica-lag + leader-election/CAP teaching models (labelled simulated), merchant-scoped, evidence recorded for Academy proof | Real replication/consensus — never claimed; financial state |
+| Observability & Abuse Controls | `app/ops.py` | Metrics, structured secret-free request logs, token-bucket rate limiting | Payloads/secrets in logs (fixed field list), distributed limiting |
 | (later) LLM AI Copilot, bank rails | — | PRD target (FastAPI + model) | — |
 
-Supporting modules: `app/store.py` (SQLite persistence: migrations,
+Supporting modules: `app/world_ui.py` (world CSS/HTML/JS injected into
+the dashboard), `app/store.py` (SQLite persistence: migrations,
 foreign keys, WAL, unique constraints), `app/http_server.py`
-(routing/errors/correlation IDs), `app/dashboard.py` (UI), `app/errors.py`,
-`app/util.py`.
+(routing/errors/correlation IDs/security headers/rate-limit wiring),
+`app/dashboard.py` (UI), `app/errors.py`, `app/util.py`.
+Packaging/ops: `Dockerfile` + `docker-compose.yml` (non-root,
+healthcheck, DB volume, no baked secrets), `.github/workflows/ci.yml`
+(Python 3.11/3.12, secret scan, JS check, smoke),
+`scripts/load_test.py`, runbooks in `docs/runbooks/`.
 
 ## Key invariants
 
@@ -105,6 +113,20 @@ foreign keys, WAL, unique constraints), `app/http_server.py`
    user-modified config is never reset. Experiments, their faults,
    events and generated-payment links persist too — an experiment left
    RUNNING across a restart can still be stopped and cleaned up.
+
+16. **Simulator honesty.** Replication/consensus simulators are
+    deterministic teaching models labelled `simulated: true`; CP
+    minority writes are refused, AP divergence is reconciled with
+    conflicts counted — safety claims match the model, and real
+    Raft/Kafka/Redis are never claimed.
+17. **Logs/metrics cannot leak secrets.** Structured logs use a
+    fixed field list (method, route template, status, duration,
+    correlation id); metrics count routes/status classes only.
+    `/health`/`/ready` are unauthenticated and leak-free; operational
+    detail (`/api/v1/metrics`) requires auth.
+18. **Abuse is bounded.** Per-merchant + per-IP token-bucket rate
+    limits (429 + Retry-After), bounded bodies/headers, security
+    headers/CSP, no CORS. Limits are lab guardrails, env-tunable.
 
 ## Request flow
 

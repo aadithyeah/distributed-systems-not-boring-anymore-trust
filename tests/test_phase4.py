@@ -669,7 +669,13 @@ class TestEarlierPhaseRegressions(ChaosTestCase):
     def test_dashboard_never_persists_api_key(self):
         import urllib.request
         html = urllib.request.urlopen(self.client.base + "/").read().decode()
-        self.assertNotIn("localStorage", html)
+        # API key is memory-only. The sole localStorage use allowed is
+        # the world sound-mute preference (no secret material).
+        self.assertNotIn("localStorage.setItem('apiKey'", html)
+        self.assertNotIn('localStorage.setItem("apiKey"', html)
+        for line in html.splitlines():
+            if "localStorage" in line:
+                self.assertIn("payflow-muted", line)
         self.assertIn("Chaos Arena", html)
         self.assertIn("Provider Meltdown", html)       # incident framing
         self.assertIn("What just happened", html)      # learning explanations

@@ -293,8 +293,13 @@ def create_run(store, merchant, body):
         relevant = sorted(
             (p["id"], p["status"], p["amount"], p["currency"],
              p["providerCode"], p["providerReference"]) for p in payments)
+        ledger_state = sorted(r[0] for r in store.conn.execute(
+            "SELECT payment_id FROM ledger_transactions WHERE merchant_id=? "
+            "AND transaction_type='PAYMENT_SETTLEMENT' AND payment_id "
+            "IS NOT NULL", (merchant["id"],)))
         run_fingerprint = hashlib.sha256(json.dumps(
-            {"report": imported["report_hash"], "payments": relevant},
+            {"report": imported["report_hash"], "payments": relevant,
+             "ledger": ledger_state},
             sort_keys=True, default=str).encode()).hexdigest()
         existing = store.conn.execute(
             "SELECT * FROM recon_runs WHERE merchant_id=? "
@@ -352,8 +357,12 @@ def create_run(store, merchant, body):
                 add("currency_mismatch", payment, row)
                 row_clean = False
             if row["status"] != payment["status"]:
+                # Only propose a resolution when the provider row
+                # otherwise agrees exactly: resolving on a row whose
+                # amount/currency/provider also disagrees would post
+                # the full internal amount on contradictory evidence.
                 proposed = row["status"] \
-                    if payment["status"] == "UNKNOWN" else None
+                    if payment["status"] == "UNKNOWN" and row_clean else None
                 add("status_mismatch", payment, row, proposed)
                 row_clean = False
             if payment["status"] == "SUCCEEDED" \
@@ -465,6 +474,18 @@ def apply_resolutions(store, merchant, run_id):
                         "UPDATE recon_discrepancies SET resolved_at=? "
                         "WHERE id=?", (now_iso(), disc["id"]))
                 already += 1
+                continue
+            contradictory = store.conn.execute(
+                "SELECT COUNT(*) FROM recon_discrepancies WHERE run_id=? "
+                "AND payment_id=? AND discrepancy_type IN "
+                "('amount_mismatch','currency_mismatch',"
+                "'provider_mismatch')", (run_id, payment["id"])).fetchone()[0]
+            if contradictory:
+                conflicts.append({
+                    "paymentId": payment["id"],
+                    "reason": "provider row also disagrees on amount/"
+                              "currency/provider; not safe to resolve "
+                              "on contradictory evidence"})
                 continue
             if payment["status"] != "UNKNOWN":
                 conflicts.append({

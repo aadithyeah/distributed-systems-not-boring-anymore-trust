@@ -188,15 +188,20 @@ def dispatch(store, limit=500):
 
 def redeliver(store, merchant, consumer, event_id):
     """Simulate at-least-once redelivery of one event to one consumer."""
+    if not isinstance(consumer, str) or not isinstance(event_id, str):
+        return None
     with store.lock:
         event = store.conn.execute(
             "SELECT * FROM outbox_events WHERE id=? AND merchant_id=?",
             (event_id, merchant["id"])).fetchone()
         if not event or consumer not in CONSUMERS:
             return None
-        store.conn.execute(
+        cursor = store.conn.execute(
             "UPDATE consumer_deliveries SET status='PENDING' "
             "WHERE consumer_name=? AND event_id=?", (consumer, event_id))
+        if cursor.rowcount == 0:
+            # Unpublished event: no delivery exists yet to redeliver.
+            return None
         return {"consumer": consumer, "eventId": event_id, "status": "PENDING"}
 
 

@@ -441,6 +441,40 @@ class Store:
         row = self.conn.execute(
             "SELECT value FROM system_controls WHERE key='cache_outage'").fetchone()
         self.cache.outage = bool(row) and row[0] == "1"
+        self._recover_stuck_payments()
+
+    def _recover_stuck_payments(self):
+        """Crash recovery: a payment left CREATED/PROCESSING by a
+        dead process is ambiguous — the provider may have taken the
+        money. Park it in UNKNOWN (never FAILED, never retried) with
+        history + outbox event, so it can be resolved explicitly.
+        Single-process lab: run one server per DB file."""
+        stuck = self.conn.execute(
+            "SELECT id, merchant_id, status, amount, currency, "
+            "correlation_id FROM payments "
+            "WHERE status IN ('CREATED','PROCESSING')").fetchall()
+        if not stuck:
+            return
+        from . import events as events_ctx
+        with self.transaction():
+            for row in stuck:
+                self.conn.execute(
+                    "UPDATE payments SET status='UNKNOWN', updated_at=? "
+                    "WHERE id=?", (now_iso(), row["id"]))
+                self.conn.execute(
+                    "INSERT INTO payment_history(id, payment_id, "
+                    "from_status, to_status, reason, created_at) "
+                    "VALUES (?,?,?,?,?,?)",
+                    (new_id(), row["id"], row["status"], "UNKNOWN",
+                     "Recovered after restart: outcome ambiguous, "
+                     "resolve explicitly", now_iso()))
+                events_ctx.emit(
+                    self, "payment.unknown", row["id"],
+                    row["merchant_id"], row["correlation_id"],
+                    {"paymentId": row["id"], "status": "UNKNOWN",
+                     "amount": row["amount"],
+                     "currency": row["currency"],
+                     "reason": "restart_recovery"})
 
     def close(self):
         if self._dispatcher:

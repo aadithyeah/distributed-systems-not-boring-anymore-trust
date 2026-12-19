@@ -379,15 +379,17 @@ def stop_experiment(store, merchant, experiment_id):
 
 # -- fault injection -------------------------------------------------------------
 def _validate_fault(store, body):
-    body = body or {}
-    fault_type = (body.get("faultType") or body.get("fault_type") or "").upper()
+    if not isinstance(body, dict):
+        _bad("JSON object body is required")
+    raw_type = body.get("faultType") or body.get("fault_type") or ""
+    if not isinstance(raw_type, str):
+        _bad("faultType must be a string")
+    fault_type = raw_type.upper()
     if fault_type == "MESSAGE_DUPLICATION":
         fault_type = "DUPLICATION"
     if fault_type not in FAULT_TYPES:
         _bad(f"faultType must be one of {FAULT_TYPES} "
              "(MESSAGE_DUPLICATION is accepted as an alias for DUPLICATION)")
-    if not isinstance(body, dict):
-        _bad("JSON object body is required")
     raw_params = body.get("parameters") or {}
     if not isinstance(raw_params, dict):
         _bad("parameters must be an object")
@@ -432,6 +434,11 @@ def _validate_fault(store, body):
         count = params.get("count", body.get("count", 10))
         _int(count, "parameters.count", 1, 100)
         params["count"] = count
+    # Whitelist: only declared parameters persist. Arbitrary nested
+    # junk must not bloat fault records / experiment responses.
+    allowed = {"durationSeconds", "latency_ms", "failureRatePercent",
+               "copies", "count"}
+    params = {k: v for k, v in params.items() if k in allowed}
     return fault_type, target, params
 
 
@@ -734,6 +741,29 @@ def _delete_generated_state(store, row):
     if not payment_ids:
         return 0
     placeholders = ",".join("?" * len(payment_ids))
+    # Money-integrity guard: deleting generated payments also deletes
+    # their ledger credits. If the merchant already settled (paid out)
+    # against that balance, deletion would drive merchant_payable
+    # negative — settled money cannot be un-generated. Refuse (409)
+    # instead of corrupting the payable; trial balance alone would
+    # still "balance", which is exactly why this needs a guard.
+    for r in store.conn.execute(
+            f"SELECT currency, SUM(amount_minor) AS total FROM "
+            f"ledger_transactions WHERE payment_id IN ({placeholders}) "
+            f"AND transaction_type='PAYMENT_SETTLEMENT' GROUP BY currency",
+            payment_ids):
+        payable = store.conn.execute(
+            "SELECT COALESCE(SUM(CASE WHEN direction='CREDIT' "
+            "THEN amount_minor ELSE -amount_minor END),0) "
+            "FROM ledger_entries WHERE account_id=? AND currency=?",
+            (f"merchant_payable:{row['merchant_id']}",
+             r["currency"])).fetchone()[0]
+        if payable - r["total"] < 0:
+            raise ApiError(
+                409, "SETTLED_FUNDS",
+                "Experiment payments were already settled/paid out; "
+                "reset/replay would drive the payable balance negative. "
+                "Settled funds cannot be un-generated.")
     with store.transaction():
         # Undo analytics-counter effects of processed experiment events.
         for r in store.conn.execute(

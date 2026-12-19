@@ -615,6 +615,10 @@ def evaluate_design(store, merchant, body):
         raise ApiError(400, "VALIDATION_ERROR", "at most 20 choices")
     feedback, score, unknown = [], 0, []
     for key, value in choices.items():
+        if not isinstance(key, str) or len(key) > 64:
+            raise ApiError(400, "VALIDATION_ERROR",
+                           "choice names must be strings "
+                           "(max 64 characters)")
         if not isinstance(value, bool):
             raise ApiError(400, "VALIDATION_ERROR",
                            f"choices.{key} must be a boolean")

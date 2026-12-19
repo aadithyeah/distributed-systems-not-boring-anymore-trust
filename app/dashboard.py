@@ -10,7 +10,12 @@ and prefers-reduced-motion disables animation and leaves a static sky.
 Release 6 adds Reconciliation/Settlement + Night Mentor sections;
 the starfield twinkles, drifts in parallax layers and occasionally
 shoots a star (rAF, DPR/star caps, pauses when the tab is hidden).
+Free-Roam World phase: a canvas game (app/world_ui.py) is injected as
+the top section — Raja Raja Chozhan exploring Periya Koil to the
+beach, quests/encounters over the real APIs, F-key glossary, minimap,
+generated WebAudio ambience, ambient animals and healing diya lamps.
 """
+from .world_ui import WORLD_CSS, WORLD_HTML, WORLD_JS
 
 HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -158,10 +163,12 @@ HTML = """<!doctype html>
  @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
   html{scroll-behavior:auto}}
+%%WORLD_CSS%%
 </style></head><body>
 <canvas id="starfield" aria-hidden="true"></canvas>
 <h1>🌌 PayFlow — Distributed Systems Lab</h1>
-<p><em>Build it. Break it. Understand it.</em> — a payment system under a swirling night sky.  <span class="tag">Release 6: Reconciliation, Settlement &amp; the Night Mentor</span></p>
+<p><em>Build it. Break it. Understand it.</em> — a payment system under a swirling night sky.  <span class="tag">Free-Roam World: Periya Koil under a Starry Night</span></p>
+%%WORLD_HTML%%
 
 <section><h2>1. Merchant</h2>
  <input id="name" value="Demo Merchant"><button onclick="register()">Register merchant</button>
@@ -303,6 +310,42 @@ HTML = """<!doctype html>
  Ask about idempotency, breakers, outbox, DLQ, ledger, reconciliation…</div>
 </section>
 
+<section><h2>11. 🗼 Replication &amp; Consensus Simulators — the beach council</h2>
+ <p><em>Educational simulations, labelled as such</em> — deterministic,
+ tick-based models (not Raft, not a real replicated database) so you can
+ <b>see</b> stale reads, leader election, quorum safety and the CAP
+ choice. Same seed + same steps = same outcome. Quests for these live
+ at the beach: 🚣 Replica Boats, 🗼 Lighthouse Council, 🌊 Broken Bridge.
+ Press <b>F</b> for glossary: replication, quorum, consensus, CAP.</p>
+ <h3>🚣 Replica lag — eventual vs strong vs read-your-writes</h3>
+ replicas <input id="simReplicas" type="number" value="3" size="3">
+ lag ticks <input id="simLag" type="number" value="3" size="3">
+ <button onclick="simRepConfigure()">Configure</button>
+ <input id="simRepValue" value="balance=100" size="16">
+ <button onclick="simRepWrite()">Write to primary</button>
+ <button onclick="simRepRead('eventual')">Read eventual</button>
+ <button onclick="simRepRead('read-your-writes')">Read your writes</button>
+ <button onclick="simRepRead('strong')">Read strong</button>
+ <button onclick="simRepTick()">Tick ⏭</button>
+ <div id="simRepView" class="explain">Configure, write, then read
+ eventual immediately — watch the stale read.</div>
+ <h3>🗼 Leader election &amp; CAP — quorum, partition, heal</h3>
+ nodes <input id="simNodes" type="number" value="5" size="3">
+ mode <select id="simMode"><option>CP</option><option>AP</option></select>
+ <button onclick="simConConfigure()">Configure</button>
+ <button onclick="simConTick(1)">Tick ⏭</button>
+ <button onclick="simConTick(12)">Tick ×12 (elect)</button>
+ <button id="simPlayBtn" onclick="simConPlay()">▶ Play</button>
+ <input id="simConValue" value="payment-entry" size="16">
+ <button onclick="simConWrite()">Write via leader</button>
+ <button onclick="simConPartition()">🌊 Partition 2-vs-rest</button>
+ <button onclick="simConHeal()">Heal partition</button>
+ <button onclick="simReset()">Reset simulators</button>
+ <div id="simConView" class="explain">Configure, tick ×12 to elect a
+ leader, write, then partition and try writing again — CP refuses,
+ AP diverges, heal reconciles.</div>
+</section>
+
 <section><h2>State</h2><pre id="out">Register a merchant to begin.</pre></section>
 
 <script>
@@ -390,7 +433,8 @@ HTML = """<!doctype html>
 })();
 let apiKey = '';  // in-memory only: never persist secrets in the browser
 const out = document.getElementById('out');
-const show = x => out.textContent = JSON.stringify(x, null, 2);
+const show = x => out.textContent = JSON.stringify(x, (k,v)=>
+  k==='apiKey' ? 'pf_live_…'+String(v).slice(-4)+' (masked)' : v, 2);
 function newKey(){ document.getElementById('idem').value = crypto.randomUUID(); }
 newKey();
 async function call(method, path, body, extra={}) {
@@ -827,5 +871,125 @@ async function mentorHint(){
      mode:document.getElementById('mentorMode').value});
   if(d.answer) mentorSay(d.answer);
 }
+// ---------- Release 7 simulators panel ----------
+let simSessionVersion = 0, simPlayTimer = null;
+function simLine(el, text){ const d=document.createElement('div');
+  d.textContent=text; el.appendChild(d); }
+function renderReplication(state, note){
+  const el=document.getElementById('simRepView'); el.textContent='';
+  simLine(el,'⏱ tick '+state.tick+' · primary v'+state.primary.version+
+    ' = '+(state.primary.value??'(empty)'));
+  state.replicas.forEach(r=>simLine(el,
+    (r.behindBy>0?'🚣 ':'⛵ ')+r.id+': v'+r.appliedVersion+' = '+
+    (r.value??'(empty)')+' · lag '+r.lagTicks+' ticks · behind by '+
+    r.behindBy+(r.partitioned?' · PARTITIONED':'')+
+    ' · pending '+r.pendingDeliveries));
+  simLine(el,'stale reads '+state.stats.staleReads+' · fresh '+
+    state.stats.freshReads+' · read-your-writes saves '+
+    state.stats.readYourWritesSaves);
+  if(note) simLine(el,'💡 '+note);
+}
+async function simRepConfigure(){
+  const d=await call('POST','/api/v1/simulators/replication/configure',
+    {replicas:+document.getElementById('simReplicas').value,
+     lagTicks:+document.getElementById('simLag').value,seed:42});
+  if(d.replicas) renderReplication(d,'Boats launched. Write, then read eventual before ticking.');
+}
+async function simRepWrite(){
+  const d=await call('POST','/api/v1/simulators/replication/write',
+    {value:document.getElementById('simRepValue').value});
+  if(d.state){ simSessionVersion=d.version;
+    renderReplication(d.state,d.note); }
+}
+async function simRepRead(consistency){
+  const d=await call('POST','/api/v1/simulators/replication/read',
+    {consistency:consistency,replicaIndex:0,
+     sessionVersion:simSessionVersion});
+  if(d.state) renderReplication(d.state,
+    consistency+' → v'+d.version+' from '+d.servedBy+
+    (d.stale?' (STALE)':'')+'. '+d.note);
+}
+async function simRepTick(){
+  const d=await call('POST','/api/v1/simulators/replication/tick',
+    {ticks:1});
+  if(d.replicas) renderReplication(d,'Replication flowed one tick.');
+}
+function renderConsensus(state, note){
+  const el=document.getElementById('simConView'); el.textContent='';
+  simLine(el,'⏱ tick '+state.tick+' · mode '+state.mode+' · quorum '+
+    state.quorum+'/'+state.nodes.length+' · leaders '+
+    (state.leaders.join(', ')||'none yet')+
+    (state.partitioned?' · 🌊 PARTITIONED':'')+
+    (state.splitBrain?' · ⚠️ SPLIT-BRAIN (AP divergence)':''));
+  state.nodes.forEach(n=>simLine(el,
+    (n.role==='leader'?'🗼':n.alive?'🏠':'💀')+' '+n.id+': '+n.role+
+    ' · term '+n.term+' · log '+n.logLength+' ['+n.log.join(', ')+']'+
+    (n.group!==null&&n.group!==undefined?' · side '+n.group:'')+
+    (n.alive?'':' · DOWN')));
+  simLine(el,'elections '+state.stats.elections+' · committed '+
+    state.stats.writesCommitted+' · CP refusals '+
+    state.stats.writesRejectedNoQuorum+' · divergent '+
+    state.stats.divergentWrites+' · heal conflicts '+
+    state.stats.conflictsOnHeal);
+  (state.events||[]).slice(-3).forEach(e=>
+    simLine(el,'· t'+e.tick+' '+e.detail));
+  if(note) simLine(el,'💡 '+note);
+}
+async function simConConfigure(){
+  const d=await call('POST','/api/v1/simulators/consensus/configure',
+    {nodes:+document.getElementById('simNodes').value,seed:42,
+     mode:document.getElementById('simMode').value});
+  if(d.nodes) renderConsensus(d,'Council seated. Tick to run an election.');
+}
+async function simConTick(ticks){
+  const d=await call('POST','/api/v1/simulators/consensus/tick',
+    {ticks:ticks});
+  if(d.nodes) renderConsensus(d);
+}
+function simConPlay(){
+  const btn=document.getElementById('simPlayBtn');
+  if(simPlayTimer){ clearInterval(simPlayTimer); simPlayTimer=null;
+    btn.textContent='▶ Play'; return; }
+  btn.textContent='⏸ Pause';
+  simPlayTimer=setInterval(()=>{ if(document.hidden) return;
+    simConTick(1); },700);
+}
+async function simConWrite(){
+  const d=await call('POST','/api/v1/simulators/consensus/write',
+    {value:document.getElementById('simConValue').value});
+  if(d.state) renderConsensus(d.state,
+    'Write committed='+d.committed+
+    (d.divergent?' divergent=true':'')+'. '+d.note);
+}
+async function simConPartition(){
+  const cur=await call('GET','/api/v1/simulators/consensus');
+  if(!cur.nodes) return;
+  const leader=cur.leaders[0];
+  const ids=cur.nodes.map(n=>n.id);
+  const minority=leader?[leader,...ids.filter(id=>id!==leader).slice(0,1)]
+    :ids.slice(0,2);
+  const majority=ids.filter(id=>!minority.includes(id));
+  const d=await call('POST','/api/v1/simulators/consensus/partition',
+    {groups:[minority,majority]});
+  if(d.nodes) renderConsensus(d,'Bridge down: '+minority.join(',')+
+    ' | '+majority.join(',')+'. Tick, then try writing — watch the '+
+    'minority side.');
+}
+async function simConHeal(){
+  const d=await call('POST','/api/v1/simulators/consensus/partition',
+    {heal:true});
+  if(d.nodes) renderConsensus(d,'Healed. Divergent entries lose to '+
+    'the higher-term log — conflicts counted above.');
+}
+async function simReset(){
+  const d=await call('POST','/api/v1/simulators/reset',{});
+  if(d.consensus){ renderConsensus(d.consensus,d.note);
+    renderReplication(d.replication); }
+}
+%%WORLD_JS%%
 </script></body></html>
 """
+
+HTML = (HTML.replace("%%WORLD_CSS%%", WORLD_CSS)
+            .replace("%%WORLD_HTML%%", WORLD_HTML)
+            .replace("%%WORLD_JS%%", WORLD_JS))
