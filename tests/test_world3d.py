@@ -10,7 +10,7 @@ import urllib.request
 
 from app.glossary import BY_ID, TERMS, WIDGETS
 from app.world import TAMIL_GREETINGS, TAMIL_LINES, encounters
-from app.world3d_ui import WORLD3D_JS
+from app.world3d_ui import WORLD3D_HTML, WORLD3D_JS
 from tests.test_api import ApiTestCase
 
 TAMIL_RE = re.compile(r"[\u0b80-\u0bff]")
@@ -126,3 +126,120 @@ class TestWorld3D(ApiTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestGraphicsMaxAndIntro(ApiTestCase):
+    def test_graphics_max_markers(self):
+        for marker in ("buildGraphicsMax", "frameGraphicsMax",
+                       "renderFrame3D", "buildPost", "uBloom",
+                       "skyUniforms", "domain-warped", "godRays",
+                       "lightPools", "heroRim", "poolLights",
+                       "sashCloth", "autoDegraded", "fpsEMA",
+                       "playIntro", "endIntro",
+                       "/static/intro.mp4", "saveData"):
+            self.assertIn(marker, WORLD3D_JS, marker)
+        # dynamic sky: shader time advances, reduced-motion freezes it
+        self.assertIn("uTime.value+=dt", WORLD3D_JS)
+        self.assertIn("uReduced", WORLD3D_JS)
+        self.assertNotIn("speechSynthesis", WORLD3D_JS)
+        for marker in ("introOverlay", "introVideo", "introSkip",
+                       "introPlay", "replayIntroBtn", "introTitle"):
+            self.assertIn(marker, WORLD3D_HTML, marker)
+
+    def test_intro_route_404_until_installed(self):
+        # No intro.mp4 shipped yet: clean 404, game never blocks.
+        static = (pathlib.Path(__file__).parent.parent / "app" /
+                  "static")
+        installed = (static / "intro.mp4").exists() or bool(
+            list(static.glob("intro-*.b64.json")))
+        if installed:
+            with urllib.request.urlopen(
+                    self.client.base + "/static/intro.mp4") as r:
+                self.assertEqual(r.status, 200)
+                self.assertIn("video/mp4", r.headers["Content-Type"])
+        else:
+            try:
+                urllib.request.urlopen(
+                    self.client.base + "/static/intro.mp4")
+                self.fail("intro should 404 until installed")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 404)
+
+
+class TestRealCharacterModels(ApiTestCase):
+    def test_hero_model_and_loader_served(self):
+        for marker in ("GLTFLoader", "rocket-arjun.glb", "dressRocket",
+                       "heroModel", "AnimationMixer"):
+            self.assertIn(marker, WORLD3D_JS, marker)
+        for path in ("/static/GLTFLoader.js", "/static/models/hero.glb",
+                     "/static/models/license.txt"):
+            with urllib.request.urlopen(self.client.base + path) as r:
+                self.assertEqual(r.status, 200, path)
+                data = r.read()
+            self.assertGreater(len(data), 100, path)
+            if path.endswith(".glb"):
+                self.assertEqual(data[:4], b"glTF")
+            if path.endswith("LICENSE.txt"):
+                self.assertIn(b"CC0", data)
+
+    def test_rocketbox_temple_and_pbr_textures_served(self):
+        for marker in ("rocket-priya", "mint-brihadeeswara.glb",
+                       "templeLoaded", "/static/textures/",
+                       "granite-wall-diff.jpg", "serpent-statue"):
+            self.assertIn(marker, WORLD3D_JS, marker)
+        for path in ("/static/models/rocket-arjun.glb",
+                     "/static/models/rocket-priya.glb",
+                     "/static/models/mint-brihadeeswara.glb",
+                     "/static/textures/granite-wall-diff.jpg"):
+            with urllib.request.urlopen(self.client.base + path) as r:
+                self.assertEqual(r.status, 200, path)
+                data = r.read()
+            self.assertGreater(len(data), 1000, path)
+            if path.endswith(".glb"):
+                self.assertEqual(data[:4], b"glTF")
+            if path.endswith(".jpg"):
+                self.assertEqual(data[:2], b"\xff\xd8")
+        with urllib.request.urlopen(
+                self.client.base + "/static/models/license.txt") as r:
+            licence = r.read().decode()
+        self.assertIn("Rocketbox", licence)
+        self.assertIn("MIT", licence)
+        for bad in ("/static/textures/../http_server.py",
+                    "/static/textures/granite.py"):
+            try:
+                urllib.request.urlopen(self.client.base + bad)
+                self.fail(bad)
+            except urllib.error.HTTPError as exc:
+                self.assertIn(exc.code, (400, 401, 404), bad)
+
+    def test_model_route_rejects_traversal(self):
+        for bad in ("/static/models/../http_server.py",
+                    "/static/models/hero.py"):
+            try:
+                urllib.request.urlopen(self.client.base + bad)
+                self.fail(bad)
+            except urllib.error.HTTPError as exc:
+                self.assertIn(exc.code, (400, 401, 404), bad)
+
+
+class TestSpriteModeAndNpcModels(ApiTestCase):
+    def test_sprite_toggle_and_npc_models_markers(self):
+        for marker in ("charModeBtn", "toggleCharMode", "attachSprite",
+                       "attachModelNPC", "cloneSkinned", "npcMixers",
+                       "/static/sprites/", "alphaTest"):
+            self.assertIn(marker, WORLD3D_JS, marker)
+        self.assertIn("charModeBtn", WORLD3D_HTML)
+
+    def test_sprite_route_serves_png_and_rejects_traversal(self):
+        with urllib.request.urlopen(
+                self.client.base + "/static/sprites/chozhan-back.png") as r:
+            self.assertEqual(r.status, 200)
+            self.assertEqual(r.read(8), b"\x89PNG\r\n\x1a\n")
+        for bad in ("/static/sprites/../http_server.py",
+                    "/static/sprites/chozhan.py",
+                    "/static/sprites/nonexistent.png"):
+            try:
+                urllib.request.urlopen(self.client.base + bad)
+                self.fail(bad)
+            except urllib.error.HTTPError as exc:
+                self.assertIn(exc.code, (400, 401, 404), bad)

@@ -22,3 +22,7 @@ __pycache__/
 
 # Voice clips ship as clips.b64.json (UTF-8 push tooling); mp3s are local recordings
 app/static/voice/*.mp3
+app/static/intro.mp4
+app/static/models/*.glb
+app/static/sprites/*.png
+app/static/textures/*.jpg

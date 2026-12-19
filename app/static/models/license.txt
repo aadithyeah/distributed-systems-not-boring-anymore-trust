@@ -1,0 +1,40 @@
+Character models: Quaternius Ultimate Animated Character Pack
+(Knight_Golden_Female, Doctor_Male_Old/Alchemist, Worker_Male/Artificer)
+License: CC0 1.0 Universal - free for personal and commercial use,
+modification and redistribution, no attribution required.
+Source: https://quaternius.com/packs/ultimatedanimatedcharacter.html
+GLTFLoader: three.js r149, MIT License, three.js authors.
+Hero/woman/mentor models: generated with Ara 3D Gen (MIT code)
+from CC0 MakeHuman character data; exports free for commercial
+use without attribution. Source: https://github.com/olatunde85/3d-gen
+Params: app/static/models/ara-params.json
+Prop models (palms, rocks, lanterns, pots, boat, stalls, crates,
+barrels, cart, well, statue, pillar, bush, bench, campfire, torch,
+dock, basket, bananas, fence, bowl): CC0 1.0 via Poly Pizza
+(Quaternius, Kay Lousberg, MilkAndBanana, Isa Lousberg,
+BlenderVoyage). Full per-model sources:
+docs/model-sources.md
+Animal models (elephant/peacock realistic static: Mint CC0;
+cow/horse/dog/cat/snake/pigeon/chicken: Quaternius CC0 via
+Poly Pizza; owl/monkey: Gobkit CC0). Full sources:
+docs/model-sources.md
+Hero (rocket-arjun.glb) + woman NPC (rocket-priya.glb):
+Microsoft Rocketbox Avatar Library, MIT License,
+Copyright (c) 2020 Microsoft. Upstream README: "Updated
+license to MIT" (12/2020); "The library of avatars is now
+released under MIT License." Source:
+https://github.com/microsoft/Microsoft-Rocketbox
+GLB conversion via memoriesrohit/avatar-studio; textures
+downscaled to 1K, outfit variants hidden/tinted in-game.
+Brihadeeswara Temple landmark (mint-brihadeeswara.glb):
+Mint CC0 1.0. https://mint.gg/free-3d-models/brihadeeswara-temple
+Serpent statue + stone brazier: Jungle Temple kit,
+3DAssets.dev, CC0 1.0.
+https://3dassets.dev/packs/jungle-temple-and-stone-city
+PBR granite/stone textures (app/static/textures/):
+Poly Haven CC0 (granite_wall, granite_tile,
+monastery_stone_floor, large_sandstone_blocks), 1K.
+https://polyhaven.com/license
+More-env picks (peacock-display, elephant-asian: Mint/3DAssets
+CC0; diya-row, temple-bell, banana-plant, deepastambam:
+3DAssets.dev Indian Temple/Bazaar kits CC0 1.0).

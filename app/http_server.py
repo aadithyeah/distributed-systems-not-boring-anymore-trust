@@ -32,13 +32,13 @@ _CORRELATION_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 # Dashboard is one inline page: scripts/styles are inline by design,
 # everything else is locked to same-origin. No external assets exist.
 _CSP_HTML = ("default-src 'self'; script-src 'self' 'unsafe-inline'; "
-             "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-             "connect-src 'self'; media-src 'self'; object-src 'none'; "
+             "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+             "connect-src 'self' blob:; media-src 'self' blob:; object-src 'none'; "
              "base-uri 'none'; form-action 'self'; "
              "frame-ancestors 'none'")
 _CSP_JSON = "default-src 'none'; frame-ancestors 'none'"
 _KNOWN_PATH = re.compile(
-    r"^(/|/health|/ready|/static/three\.min\.js|/static/voice/[\w.-]+|/api/v1/(health|ready|metrics|merchants|"
+    r"^(/|/health|/ready|/static/three\.min\.js|/static/GLTFLoader\.js|/static/models/[a-z0-9-]+\.(glb|txt)|/static/sprites/[a-z-]+\.png|/static/textures/[a-z0-9-]+\.jpg|/static/intro\.mp4|/static/voice/[\w.-]+|/api/v1/(health|ready|metrics|merchants|"
     r"payments.*|providers.*|chaos/.*|courses.*|lessons/.*|missions.*|"
     r"users/me/.*|leaderboard|architecture|ledger/.*|events.*|"
     r"cache/stats|experiments.*|reconciliation/.*|settlements|world|"
@@ -79,20 +79,33 @@ def _three_js():
 
 
 _VOICE_CLIPS_B64 = None
+_INTRO_B64 = None
 
 
-def _voice_clip_b64(name):
-    global _VOICE_CLIPS_B64
-    if _VOICE_CLIPS_B64 is None:
-        voice_dir = pathlib.Path(__file__).parent / "static" / "voice"
-        merged = {}
-        for part in sorted(voice_dir.glob("clips*.b64.json")):
-            try:
-                merged.update(json.loads(part.read_text()))
-            except Exception:
-                pass
-        _VOICE_CLIPS_B64 = merged
-    encoded = _VOICE_CLIPS_B64.get(name)
+def _b64_parts(directory, pattern):
+    merged = {}
+    for part in sorted(directory.glob(pattern)):
+        try:
+            merged.update(json.loads(part.read_text()))
+        except Exception:
+            pass
+    return merged
+
+
+def _b64_named(merged, name):
+    if name in merged:
+        return merged[name]
+    def _chunk_no(k):
+        try:
+            return int(k.rsplit('#', 1)[1])
+        except (IndexError, ValueError):
+            return 0
+    chunks = [merged[k] for k in sorted(merged, key=_chunk_no)
+              if k.startswith(name + '#')]
+    return ''.join(chunks) if chunks else None
+
+
+def _decode_b64(encoded):
     if not encoded:
         return None
     import base64
@@ -102,10 +115,76 @@ def _voice_clip_b64(name):
         return None
 
 
+def _voice_clip_b64(name):
+    global _VOICE_CLIPS_B64
+    if _VOICE_CLIPS_B64 is None:
+        voice_dir = pathlib.Path(__file__).parent / "static" / "voice"
+        _VOICE_CLIPS_B64 = _b64_parts(voice_dir, "clips*.b64.json")
+    return _decode_b64(_VOICE_CLIPS_B64.get(name))
+
+
+
+_SPRITES_B64 = None
+
+
+def _sprite_png_b64(name):
+    global _SPRITES_B64
+    if _SPRITES_B64 is None:
+        sprite_dir = pathlib.Path(__file__).parent / "static" / "sprites"
+        _SPRITES_B64 = _b64_parts(sprite_dir, "sprites*.b64.json")
+    return _decode_b64(_b64_named(_SPRITES_B64, name))
+
+
+_TEXTURES_B64 = None
+
+
+def _texture_jpg_b64(name):
+    global _TEXTURES_B64
+    if _TEXTURES_B64 is None:
+        tex_dir = pathlib.Path(__file__).parent / "static" / "textures"
+        _TEXTURES_B64 = _b64_parts(tex_dir, "textures*.b64.json")
+    return _decode_b64(_b64_named(_TEXTURES_B64, name))
+
+
+_MODELS_B64 = None
+
+
+def _model_glb_b64(name):
+    global _MODELS_B64
+    if _MODELS_B64 is None:
+        model_dir = pathlib.Path(__file__).parent / "static" / "models"
+        _MODELS_B64 = _b64_parts(model_dir, "models*.b64.json")
+    return _decode_b64(_b64_named(_MODELS_B64, name))
+
+
+def _intro_mp4():
+    """Intro cinematic bytes: app/static/intro.mp4 if present, else
+    reassembled from intro-*.b64.json parts ({'intro.mp4': '<b64 chunk>'}
+    per part, concatenated in filename order) so the repo can be pushed
+    through UTF-8-only tooling like the voice clips."""
+    static = pathlib.Path(__file__).parent / "static"
+    direct = static / "intro.mp4"
+    if direct.exists():
+        return direct.read_bytes()
+    global _INTRO_B64
+    if _INTRO_B64 is None:
+        chunks = []
+        for part in sorted(static.glob("intro-*.b64.json")):
+            try:
+                data = json.loads(part.read_text())
+            except Exception:
+                continue
+            chunk = data.get("intro.mp4") if isinstance(data, dict) else None
+            if isinstance(chunk, str):
+                chunks.append(chunk)
+        _INTRO_B64 = "".join(chunks)
+    return _decode_b64(_INTRO_B64)
+
+
 def make_handler(store):
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
-        timeout = 30  # slow-loris guard: idle sockets do not pile up
+        timeout = 120  # slow-loris guard; large GLB downloads on busy clients
 
         def log_message(self, *args):
             pass
@@ -310,6 +389,69 @@ def make_handler(store):
                     200, data, "text/javascript; charset=utf-8",
                     extra={"Cache-Control":
                            "public, max-age=31536000, immutable"})
+            if method == "GET" and (path == "/static/GLTFLoader.js" or
+                    re.fullmatch(r"/static/models/[a-z0-9-]+\.(glb|txt)", path)):
+                # Vendored GLTFLoader (MIT) + CC0 character models
+                # (app/static/models/license.txt), same-origin offline.
+                if path.endswith("GLTFLoader.js"):
+                    fpath = (pathlib.Path(__file__).parent / "vendor" /
+                             "GLTFLoader.js")
+                    ctype = "text/javascript; charset=utf-8"
+                else:
+                    fpath = (pathlib.Path(__file__).parent / "static" /
+                             "models" / path.rsplit("/", 1)[-1])
+                    ctype = ("model/gltf-binary" if path.endswith(".glb")
+                             else "text/plain; charset=utf-8")
+                data = fpath.read_bytes() if fpath.exists() else \
+                    _model_glb_b64(fpath.name)
+                if not data:
+                    raise ApiError(404, "NOT_FOUND", "Model not found")
+                return self._send(
+                    200, data, ctype,
+                    extra={"Cache-Control":
+                           "public, max-age=31536000, immutable"})
+            if method == "GET" and re.fullmatch(
+                    r"/static/sprites/[a-z-]+\.png", path):
+                # HD-2D painted sprite art (transparent PNG), served
+                # from disk or sprites-*.b64.json parts (push tooling).
+                name = path.rsplit("/", 1)[-1]
+                fpath = (pathlib.Path(__file__).parent / "static" /
+                         "sprites" / name)
+                data = fpath.read_bytes() if fpath.exists() else \
+                    _sprite_png_b64(name)
+                if not data:
+                    raise ApiError(404, "NOT_FOUND", "Sprite not found")
+                return self._send(
+                    200, data, "image/png",
+                    extra={"Cache-Control":
+                           "public, max-age=31536000, immutable"})
+            if method == "GET" and re.fullmatch(
+                    r"/static/textures/[a-z0-9-]+\.jpg", path):
+                # CC0 PBR granite/stone textures (Poly Haven), served
+                # from disk or textures-*.b64.json parts (push tooling).
+                name = path.rsplit("/", 1)[-1]
+                fpath = (pathlib.Path(__file__).parent / "static" /
+                         "textures" / name)
+                data = fpath.read_bytes() if fpath.exists() else \
+                    _texture_jpg_b64(name)
+                if not data:
+                    raise ApiError(404, "NOT_FOUND", "Texture not found")
+                return self._send(
+                    200, data, "image/jpeg",
+                    extra={"Cache-Control":
+                           "public, max-age=31536000, immutable"})
+            if method == "GET" and path == "/static/intro.mp4":
+                # Intro cinematic (concept cutscene). Served from
+                # app/static/intro.mp4 or intro-*.b64.json parts.
+                data = _intro_mp4()
+                if not data:
+                    raise ApiError(404, "NOT_FOUND",
+                                   "Intro cinematic not installed")
+                return self._send(
+                    200, data, "video/mp4",
+                    extra={"Cache-Control":
+                           "public, max-age=31536000, immutable",
+                           "Accept-Ranges": "bytes"})
             if method == "GET" and path.startswith("/static/voice/"):
                 # Pre-generated Tamil voice clips + manifest. Strict
                 # filename whitelist shape; no traversal, no listing.

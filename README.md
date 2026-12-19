@@ -158,6 +158,18 @@ Implemented and tested:
   fish, string lights, meteor events, photo mode (**C**). Playful
   micro-interactions everywhere: ring the bell, feed the elephant,
   splash the tank, light a diya, drum rhythm game, petal confetti.
+  **Graphics-max (HQ):** bloom + indigo/gold grade + vignette post
+  chain, carved 512px granite/vimana textures with bump, light pools
+  and reflection streaks, god rays, garlands, hero rim light, pooled
+  nearest-lamp lights, and a **dynamic Van Gogh sky shader** — swirls
+  flow/rotate like a live wallpaper, stars twinkle and drift, cloud
+  bands cross the pulsing moon (static under reduced-motion; LQ =
+  direct render for weaker devices, auto-degrade if FPS drops). **Recommended for HQ:** Apple Silicon M-series (e.g. M3 Pro) or a discrete GPU — HQ runs full-res (DPR up to 2), 4096px shadow maps, stronger bloom, 16x anisotropic filtering, denser particles and more point lights; LQ + auto step-down keep weaker devices smooth. **Character style toggle (🧍/🎨):** true 3D models (default, any camera angle) or HD-2D painted sprite billboards (`app/static/sprites/<name>.png`, transparent; missing art falls back to models automatically).
+  **Intro cinematic:** first entry plays `/static/intro.mp4` (concept
+  cutscene) with Tamil title + skip, fading into the mandapam; 🎬
+  replays it; reduced-motion/data-saver shows a play button instead
+  of autoplaying. Design:
+  [ADR 0011](docs/adr/0011-graphics-max-dynamic-sky-intro.md)
 - **🗣️ Tamil voices:** NPCs and Chozhan speak classical-flavoured
   Tamil (Tamil script) with English subtitles — toggle
   த+EN / தமிழ் / EN. Voice is pre-generated clips (`app/static/voice/`, manifest-mapped;
