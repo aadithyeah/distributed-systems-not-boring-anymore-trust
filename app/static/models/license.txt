@@ -38,3 +38,8 @@ https://polyhaven.com/license
 More-env picks (peacock-display, elephant-asian: Mint/3DAssets
 CC0; diya-row, temple-bell, banana-plant, deepastambam:
 3DAssets.dev Indian Temple/Bazaar kits CC0 1.0).
+Chola Vision level (app/vision/45-props.js) re-uses the models above:
+elephant-asian, peacock-display, deepastambam, stone-brazier,
+temple-bell, serpent-statue, banana-plant (CC0, Mint/3DAssets.dev),
+palm-tree-1/2 (CC0, Quaternius) and rocket-arjun for the priests
+(MIT, Microsoft Rocketbox). No new third-party assets were added.

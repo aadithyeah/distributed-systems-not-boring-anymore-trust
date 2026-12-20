@@ -1785,6 +1785,7 @@ function buildWorld3D(){
       parent.children.forEach(c=>{if(c!==model)c.visible=false;});
   }
   W3.attachModelNPC=attachModelNPC;
+  W3.cloneSkinned=cloneSkinned;
   if(window.GLTFLoader){
     ['townsman','mentor','rocket-priya'].forEach((name,_ni)=>{
       const _load=()=>{

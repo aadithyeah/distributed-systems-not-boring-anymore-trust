@@ -37,11 +37,8 @@ function buildVision(){
   for(const sx of [-1,1]){const sp=new THREE.SpotLight(C(0xffa860),7,110,0.45,1.0,1.0);
     sp.position.set(sx*9,1.2,-34);sp.target.position.set(sx*1.5,24,-64);R.add(sp);R.add(sp.target);}
   buildMotes(R);buildLightPool(scene);
-  // priests at the steps + palms (async CC0 GLBs)
-  const mkNpc=(x,z,seed)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=0.1*(seed%2?1:-1);
-    R.add(g);if(W3.attachModelNPC)W3.attachModelNPC(g,'priest',seed,false,false);
-    V.npcs.push({x:x,z:z});return g;};
-  mkNpc(-2.6,-33.0,1);mkNpc(2.9,-33.6,2);mkNpc(-9.0,-20,3);
+  // priests + real GLB props + palms (async CC0/MIT GLBs)
+  buildPriests(R);buildProps(R);
   vGLB('mint-brihadeeswara').then(g=>{
     const m=g.scene,bb0=new THREE.Box3().setFromObject(m),sz=new THREE.Vector3();bb0.getSize(sz);
     const sc=40/Math.max(sz.y,0.001);m.scale.setScalar(sc);m.rotation.y=Math.PI;
@@ -204,6 +201,7 @@ function vCollide(px,py){
   if(V.flagRect&&rc(V.flagRect))return true;
   for(const s of V.stands)if(Math.hypot(X-s.x,Z-s.z)<0.62)return true;
   for(const n of V.npcs)if(Math.hypot(X-n.x,Z-n.z)<0.6)return true;
+  if(V.blocks)for(const b of V.blocks)if(rc(b))return true;
   return false;}
 V.collide=vCollide;
 

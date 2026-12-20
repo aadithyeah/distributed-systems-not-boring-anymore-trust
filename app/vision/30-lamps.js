@@ -105,6 +105,11 @@ function buildLamps(R){
     V.lampSrc.push({x:s[0],y:ty+0.5,z:s[1],w:1.0,warm:C(0xffa650),dist:13});
     glow.push([s[0],s[1],9.5,0.50]);});
   [stemI,trayI,cupI].forEach(m=>{m.instanceMatrix.needsUpdate=true;m.frustumCulled=false;R.add(m);});
+  // 2b) lamp-like GLB props (deepastambam, braziers): flames + floor glow
+  for(const L of VP_LAMPS){
+    flames.push({x:L.x,y:L.y,z:L.z,s:L.fl});
+    V.lampSrc.push({x:L.x,y:L.y+0.4,z:L.z,w:1.2,warm:C(0xffa650),dist:14});
+    glow.push([L.x,L.z,8.5,0.5]);}
   // 3) big forecourt + doorway glow, soft ambient warmth along the axis
   glow.push([0,-44,13,0.62],[0,-38,10,0.45],[0,-60,18,0.20]);
   for(let z=24;z>-34;z-=5)glow.push([0,z,6.0,0.15]);
