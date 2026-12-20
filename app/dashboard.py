@@ -17,6 +17,7 @@ generated WebAudio ambience, ambient animals and healing diya lamps.
 """
 from .world_ui import WORLD_CSS, WORLD_HTML, WORLD_JS
 from .world3d_ui import WORLD3D_CSS, WORLD3D_HTML, WORLD3D_JS
+from .world3d_vision import WORLD3D_VISION_JS
 
 HTML = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -990,6 +991,7 @@ async function simReset(){
 }
 %%WORLD_JS%%
 %%WORLD3D_JS%%
+%%WORLD3D_VISION_JS%%
 </script></body></html>
 """
 
@@ -998,4 +1000,5 @@ HTML = (HTML.replace("%%WORLD_CSS%%", WORLD_CSS)
             .replace("%%WORLD_HTML%%", WORLD_HTML)
             .replace("%%WORLD3D_HTML%%", WORLD3D_HTML)
             .replace("%%WORLD_JS%%", WORLD_JS)
-            .replace("%%WORLD3D_JS%%", WORLD3D_JS))
+            .replace("%%WORLD3D_JS%%", WORLD3D_JS)
+            .replace("%%WORLD3D_VISION_JS%%", WORLD3D_VISION_JS))

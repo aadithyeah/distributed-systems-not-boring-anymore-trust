@@ -685,7 +685,7 @@ function buildWorld3D(){
     (Math.random()-0.5)*52*(0.35+Math.random()*0.65));
   glitGeo.setAttribute('position',new THREE.Float32BufferAttribute(gp,3));
   W3.glitter=new THREE.Points(glitGeo,new THREE.PointsMaterial({
-    color:0xffe9b0,size:0.09,transparent:true,opacity:0.5,
+    color:0xffe9b0,size:0.13,map:glowTex(),transparent:true,opacity:0.5,alphaTest:0.01,
     blending:THREE.AdditiveBlending,depthWrite:false}));
   scene.add(W3.glitter);
   // foam edge
@@ -2797,7 +2797,10 @@ function endIntro(instant){
       try{vid.currentTime=0;}catch(e){}}
     // fade into gameplay matching cutscene end framing: mandapam aisle,
     // hero lower-centre, sanctum ahead
-    if(W3.place)W3.place(420,860,Math.PI,0.14,7.6);
+    // opening level: the Chola Vision courtyard (world3d_vision); the
+    // mandapam placement stays as the fallback if it cannot start
+    if(window.enterVision)enterVision();
+    else if(W3.place)W3.place(420,860,Math.PI,0.14,7.6);
     W3.heading=Math.PI;};
   if(instant||W.reduced){finish();return;}
   wEl('introFade').style.opacity='1';
@@ -3114,7 +3117,7 @@ function buildLively3D(){
     Math.random()*7,w3z(560)+(Math.random()-0.5)*16);
   petalGeo.setAttribute('position',new THREE.Float32BufferAttribute(pp,3));
   LIVELY.petals=new THREE.Points(petalGeo,new THREE.PointsMaterial({
-    color:0xf2a7c3,size:0.14,transparent:true,opacity:0.85,depthWrite:false}));
+    color:0xf2a7c3,size:0.18,map:glowTex(),transparent:true,opacity:0.85,alphaTest:0.01,depthWrite:false}));
   scene.add(LIVELY.petals);
   // photo mode (C hides HUD)
   document.addEventListener('keydown',e=>{
@@ -3278,7 +3281,7 @@ if(webglOk())setWorldMode('3d');else setWorldMode('2d');
 // &q=low): hide HUD, skip intro, fixed cinematic framing. Dev aid.
 (function(){
   const q=new URLSearchParams(location.search);
-  const shot=q.get('shot');if(!shot)return;
+  const shot=q.get('shot');if(!shot||shot.indexOf('vision')===0)return; // vision shots: world3d_vision
   W3.introSeen=true;
   if(q.get('q')==='low')W3.quality='low';
   const st=document.createElement('style');

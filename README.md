@@ -158,6 +158,12 @@ Implemented and tested:
   fish, string lights, meteor events, photo mode (**C**). Playful
   micro-interactions everywhere: ring the bell, feed the elephant,
   splash the tank, light a diya, drum rhythm game, petal confetti.
+  **Opening level — the Chola Vision** (`app/vision/*.js`): after the
+  cutscene you start in a purpose-built night courtyard — wet reflective
+  granite, carved colonnades, rows of diyas and brass lamp stands, the
+  Brihadeeswara vimana with its glowing sanctum, a hand-painted Van Gogh
+  sky, HDR bloom — and walk to the sanctum steps; **E** enters the main
+  world. The 🌌 button replays it; `?shot=vision` is the QA camera.
   **Graphics-max (HQ):** bloom + indigo/gold grade + vignette post
   chain, carved 512px granite/vimana textures with bump, light pools
   and reflection streaks, god rays, garlands, hero rim light, pooled
